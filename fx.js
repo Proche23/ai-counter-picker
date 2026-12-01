@@ -43,6 +43,29 @@
   window.fxFill = fill;   // for pages that set a slider's value from code
 })();
 
+/* Depth under the mouse: a champion banner, a suggestion or a region tile tips toward the pointer, its art
+   drifts the other way and a light follows the pointer across it. This keeps --mx/--my (where the pointer is
+   on it, 0 to 1) on the element under the mouse; style.css draws the rest (with Calm effects, only the light). */
+(() => {
+  const SEL = ".pick.filled, .pick.hovering, .pick.likely, .rec, .th-tile";
+  let el = null, x = 0, y = 0, raf = 0;
+  const put = () => {
+    raf = 0;
+    if (!el?.isConnected) return;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    el.style.setProperty("--mx", Math.min(1, Math.max(0, (x - r.left) / r.width)).toFixed(3));
+    el.style.setProperty("--my", Math.min(1, Math.max(0, (y - r.top) / r.height)).toFixed(3));
+  };
+  document.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse") return;
+    el = e.target.closest?.(SEL) || null;
+    x = e.clientX;
+    y = e.clientY;
+    if (el && !raf) raf = requestAnimationFrame(put);
+  }, { passive: true });
+})();
+
 /* Tooltips: every title="" on the site shows in a styled bubble (above the element, or below when
    there's no room), after a short pause, for the mouse and for keyboard focus. The browser's own
    plain tooltip is suppressed by moving the text to data-tip on first hover. */

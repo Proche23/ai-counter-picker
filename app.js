@@ -1098,10 +1098,12 @@ function renderTeams(instant = false) {   // instant: draw a just-typed champion
 }
 
 /* The win meter: both chances big at the ends, the bar between them with a gold seam where they meet, and
-   light flowing toward the favoured team (faster the bigger its edge). The numbers count to each new value.
-   When the last pick locks in, the draft-complete reveal plays once: the banner lights in the favoured
-   team's colour, their side glows, the numbers count up from even and light is thrown toward them. */
-const METER = { shown: 0.5, raf: 0 };
+   light flowing toward the favoured team (faster the bigger its edge). The numbers count to each new value,
+   and a pick that moves the bar throws sparks from the seam toward the side it helped. Out of a game (no
+   champion picked yet) it rests at an even 50/50: blue's small real edge from the side alone shows once the
+   picks start. When the last pick locks in, the draft-complete reveal plays once: the banner lights in the
+   favoured team's colour, their side glows, the numbers count up from even and light is thrown toward them. */
+const METER = { shown: 0.5, raf: 0, label: "", drawn: false, picks: 0 };
 const REVEAL = { done: true, key: "" };   // (a draft that's already complete when the page opens isn't revealed)
 function meterTo(p, from = null) {
   cancelAnimationFrame(METER.raf);
@@ -1120,6 +1122,22 @@ function meterTo(p, from = null) {
   };
   METER.raf = requestAnimationFrame(tick);
 }
+function setBar(p) {   // the bar, its seam and the flow at Blue's chance p
+  $("#wbBlue").style.width = `${p * 100}%`;
+  $("#wbRed").style.width = `${(1 - p) * 100}%`;
+  $("#winbar").style.setProperty("--seam", `${(p * 100).toFixed(2)}%`);
+  const meter = $("#meter");
+  meter.classList.toggle("lean-B", p > 0.505);
+  meter.classList.toggle("lean-R", p < 0.495);
+  meter.style.setProperty("--flow", `${Math.max(0.9, 2.8 - Math.abs(p - 0.5) * 14).toFixed(2)}s`);
+}
+function seamSparks(p, from) {   // a pick moved the bar: sparks from the seam toward the side it helped, more for a bigger swing
+  const bar = $("#winbar").getBoundingClientRect(), d = Math.abs(p - from);
+  if (!bar.width || d < 0.004) return;
+  const blue = p > from;
+  window.ACPFx?.burst(bar.left + bar.width * p, bar.top + bar.height / 2,
+    { dir: blue ? -1 : 1, rgb: blue ? "10,200,185" : "232,64,87", n: Math.round(Math.min(30, 8 + d * 500)) });
+}
 function playReveal(pBlue) {
   const side = pBlue >= 0.5 ? "B" : "R", rgb = side === "B" ? "10, 200, 185" : "232, 64, 87";
   const fx = $("#revealFx"), team = $(side === "B" ? "#blueSide" : "#redSide");
@@ -1134,6 +1152,7 @@ function playReveal(pBlue) {
   if (bar.width) window.ACPFx?.burst(bar.left + bar.width * pBlue, bar.top + bar.height / 2, { dir: side === "B" ? -1 : 1, rgb: rgb.replace(/ /g, ""), n: 64 });
 }
 function renderWinbar() {
+  previewOff();
   let pBlue = LAST_P, label = "";
   if (RES.complete) {
     pBlue = RES.verdict.p_blue;
@@ -1145,20 +1164,23 @@ function renderWinbar() {
     label = S.loaded ? "So far: the rest of the champions still to come"
       : `With <b>${esc(RES.recs[0].champ)}</b>: <span class="to-${side}">${SIDE[side]} ${pct1(ev.win_after)}</span>`;
   } else if (RES.p_blue_now != null) pBlue = RES.p_blue_now;
+  if (!S.blue.length && !S.red.length) pBlue = 0.5;   // out of a game: an even 50/50 (see above)
+  const before = LAST_P;
   LAST_P = pBlue;
-  $("#wbBlue").style.width = `${pBlue * 100}%`;
-  $("#wbRed").style.width = `${(1 - pBlue) * 100}%`;
-  $("#winbar").style.setProperty("--seam", `${(pBlue * 100).toFixed(2)}%`);
-  const meter = $("#meter");
-  meter.classList.toggle("lean-B", pBlue > 0.505);
-  meter.classList.toggle("lean-R", pBlue < 0.495);
-  meter.style.setProperty("--flow", `${Math.max(0.9, 2.8 - Math.abs(pBlue - 0.5) * 14).toFixed(2)}s`);
+  setBar(pBlue);
+  METER.label = label;
   $("#wbLabel").innerHTML = label;
   const key = [...S.blue, ...S.red].map((p) => p.champ).join(",");
   if (RES.complete && !REVEAL.done && key !== REVEAL.key && S.mode !== "stats") {
     REVEAL.key = key;
     playReveal(pBlue);
-  } else meterTo(pBlue);
+  } else {
+    meterTo(pBlue);
+    const picks = S.blue.length + S.red.length;   // (sparks only for a pick landing: not when the page opens, a pick is removed or the board is cleared)
+    if (METER.drawn && picks > METER.picks && S.mode !== "stats") seamSparks(pBlue, before);
+  }
+  METER.drawn = true;
+  METER.picks = S.blue.length + S.red.length;
   REVEAL.done = !!RES.complete;
   $("#bluePct").textContent = pct(pBlue);
   $("#redPct").textContent = pct(1 - pBlue);
@@ -1166,6 +1188,56 @@ function renderWinbar() {
   $("#wbNote").textContent = RES.model_key === "team"
     ? `Includes team strength: ${S.blueTeam} ${Math.round(elo.B)} vs ${S.redTeam} ${Math.round(elo.R)} rating`
     : RES.model_key === "players" ? "Includes your players' pro records on each champion" : "Draft only: pick both teams for the full model";
+}
+
+/* Try a suggestion before you pick it: with the mouse over a suggested pick, its art fills your team's next
+   row and the meter moves to what it would make the draft (a faint mark stays where it is now); over a
+   suggested ban, the champion shows in the next ban slot. Moving off puts everything back. */
+const PREVIEW = { el: null, row: null, slot: null, splash: "" };
+function previewOn(card) {
+  if (PREVIEW.el === card || !RES?.next || S.loaded) return;
+  previewOff();
+  const name = card.dataset.name, side = RES.next.side, lower = side === "B" ? "blue" : "red";
+  PREVIEW.el = card;
+  if (RES.next.action === "ban") {
+    const slot = document.querySelector(`#${lower}Bans .ban.current`);
+    if (slot) { slot.classList.add("preview"); slot.style.backgroundImage = `url('${champImg(name)}')`; PREVIEW.slot = slot; }
+    return;
+  }
+  const r = (RES.recs || []).find((x) => x.champ === name);
+  if (!r) return;
+  const row = document.querySelector(`#${lower}Picks .pick.current`);
+  if (row) {
+    PREVIEW.row = row;
+    PREVIEW.splash = row.style.getPropertyValue("--splash");
+    const at = row.querySelector(".slot")?.textContent.split(" · ")[0] || "";
+    row.style.setProperty("--splash", `url('${centerImg(name)}')`);
+    row.classList.add("previewing");
+    row.insertAdjacentHTML("afterbegin", '<div class="pick-art ghost" aria-hidden="true"></div>');
+    row.insertAdjacentHTML("beforeend", `<div class="pick-info ghost" aria-hidden="true"><div class="slot">${esc(at)} · preview</div><div class="cname">${esc(name)}</div></div>`);
+  }
+  const acting = RES.acting || side, win = r.evidence.win_after;
+  const p = acting === "B" ? win : 1 - win;
+  $("#winbar").style.setProperty("--was", `${(LAST_P * 100).toFixed(2)}%`);
+  $("#meter").classList.add("preview");
+  setBar(p);
+  meterTo(p);
+  $("#wbLabel").innerHTML = `With <b>${esc(name)}</b>: <span class="to-${acting}">${SIDE[acting]} ${pct1(win)}</span>`;
+}
+function previewOff() {
+  if (!PREVIEW.el) return;
+  const { row, slot, splash } = PREVIEW;
+  PREVIEW.el = PREVIEW.row = PREVIEW.slot = null;
+  if (slot) { slot.classList.remove("preview"); slot.style.backgroundImage = ""; return; }
+  if (row) {
+    row.querySelectorAll(".ghost").forEach((g) => g.remove());
+    row.classList.remove("previewing");
+    if (splash) row.style.setProperty("--splash", splash); else row.style.removeProperty("--splash");
+  }
+  $("#meter").classList.remove("preview");
+  setBar(LAST_P);
+  meterTo(LAST_P);
+  $("#wbLabel").innerHTML = METER.label;
 }
 
 function comparePicks(picks) {
@@ -1206,6 +1278,7 @@ function comparePicks(picks) {
 }
 
 function renderRecs() {
+  previewOff();   // (the card under the mouse is being replaced)
   const box = $("#recs"), title = $("#recsTitle");
   const personal = RES.role_picks;
   const showRole = S.solo && !S.loaded && RES.next?.action === "pick" &&
@@ -1256,7 +1329,11 @@ function renderRecs() {
         <div class="rscore">${r.rating.toFixed(1)} <span class="rdelta ${d >= 0 ? "pos" : "neg"}">${signed(d)}% win</span></div></div></div>`;
     }).join("");
   }
-  box.querySelectorAll(".rec").forEach((el) => { el.onclick = () => lock(el.dataset.name, el.dataset.role || null, true); });
+  box.querySelectorAll(".rec").forEach((el) => {
+    el.onclick = () => lock(el.dataset.name, el.dataset.role || null, true);
+    el.onpointerenter = (e) => { if (e.pointerType === "mouse") previewOn(el); };   // (try it first: see previewOn)
+    el.onpointerleave = () => { if (PREVIEW.el === el) previewOff(); };
+  });
   box.querySelectorAll(".ban-it").forEach((b) => { b.onclick = (e) => { e.stopPropagation(); markBanned(b.dataset.ban); }; });
 }
 

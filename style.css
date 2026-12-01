@@ -100,6 +100,9 @@ html.art-back body::before { transition: opacity var(--art-fade, 1.5s) linear; }
 html.theme-swap body::before, html.theme-swap .art-fade { opacity: 0; transition: opacity .2s var(--ease); }
 .fx-canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; transition: opacity .5s var(--ease); }
 .fx-canvas.off, html.theme-swap .fx-canvas { opacity: 0; }
+/* switching regions from the picker with Full effects: the new look opens out from the tile in a growing circle
+   (theme.js portal()); the browser's own cross-fade is off, so the old page holds until the circle passes */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 a { color: var(--gold); }
 button, select, input { font: inherit; }
 kbd { border: 1px solid var(--gold-dk); border-bottom-width: 2px; border-radius: var(--radius); padding: 0 4px; font-size: 11px; color: var(--gold); background: var(--kbd); }
@@ -511,6 +514,21 @@ body.solo .pro-only, body:not(.solo) .solo-only { display: none !important; }
 .pick.filled { border-color: rgba(var(--tc-rgb), .3); background: rgba(var(--bg0-rgb), .6); box-shadow: inset 0 0 0 1px rgba(var(--bg0-rgb), .6); }
 .pick.filled:hover { border-color: rgba(var(--tc-rgb), .7); }
 .pick.filled:hover .pick-art { transform: scale(1.05); }
+/* depth under the mouse (fx.js keeps --mx/--my at the pointer, 0 to 1): the banner tips toward it, its art
+   drifts the other way, and a light follows the pointer across it (with Calm effects, only the light) */
+.pick:is(.filled, .hovering, .likely)::before {
+  content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: 0; mix-blend-mode: screen;
+  background: radial-gradient(circle at calc(var(--mx, .5) * 100%) calc(var(--my, .5) * 100%), rgba(var(--accent-glint-rgb), .24), transparent 46%);
+  transition: opacity .3s var(--ease);
+}
+.pick:is(.filled, .hovering, .likely):hover::before { opacity: 1; }
+@media (hover: hover) {
+  html.fx-full .pick:is(.filled, .hovering, .likely) {
+    transition: border-color var(--t) var(--ease), box-shadow var(--t) var(--ease), opacity var(--t) var(--ease), transform .45s cubic-bezier(.16, 1, .3, 1); }
+  html.fx-full .pick:is(.filled, .hovering, .likely):hover { transform: perspective(700px) rotateX(calc((.5 - var(--my, .5)) * 8deg)) rotateY(calc((var(--mx, .5) - .5) * 6deg)); }
+  html.fx-full .pick:is(.filled, .hovering, .likely):hover .pick-art {
+    transform: scale(1.1) translate(calc((.5 - var(--mx, .5)) * 16px), calc((.5 - var(--my, .5)) * 7px)); transition-duration: .3s; }
+}
 .pick-info { position: relative; min-width: 0; }
 .pick .slot { font: 700 11px/1.3 Inter, system-ui, sans-serif; letter-spacing: 1.4px; text-transform: uppercase; color: var(--text-dim); }
 .pick.filled .slot { color: rgba(var(--tc-rgb), .95); }
@@ -531,7 +549,12 @@ body.solo .pro-only, body:not(.solo) .solo-only { display: none !important; }
 }
 .pick.fresh .pick-info { animation: pick-name .55s cubic-bezier(.16, 1, .3, 1) backwards; animation-delay: calc(var(--born, 0ms) + 140ms); }
 .team.red .pick.fresh .pick-info { animation-name: pick-name-r; }
-.ban.fresh { animation: settle .35s var(--ease) backwards; animation-delay: var(--born, 0ms); }
+/* a ban lands: the portrait drops in, in full colour, a red slash cuts across it and it turns grey */
+.ban.fresh { animation: ban-in .7s var(--ease) backwards; animation-delay: var(--born, 0ms); }
+.ban.fresh::after { animation: ban-slash .3s cubic-bezier(.5, 0, .2, 1) backwards; animation-delay: calc(var(--born, 0ms) + 240ms); }
+@keyframes ban-in { from { opacity: 0; transform: scale(1.35); filter: none; } 30% { opacity: 1; transform: scale(1); filter: none; }
+  50% { filter: none; box-shadow: 0 0 16px rgba(232, 64, 87, .85); } }
+@keyframes ban-slash { from { clip-path: inset(0 100% 100% 0); } to { clip-path: inset(0); } }
 @keyframes lockin { from { border-color: rgba(var(--tc-rgb), 1); box-shadow: inset 0 0 0 1px rgba(var(--tc-rgb), .9), 0 0 26px rgba(var(--tc-rgb), .55); } }
 @keyframes pick-wipe { from { clip-path: inset(0 100% 0 0); filter: brightness(2.4) saturate(.3); } 55% { filter: brightness(1.2); } to { clip-path: inset(0); filter: none; } }
 @keyframes pick-wipe-r { from { clip-path: inset(0 0 0 100%); filter: brightness(2.4) saturate(.3); } 55% { filter: brightness(1.2); } to { clip-path: inset(0); filter: none; } }
@@ -546,6 +569,17 @@ body.solo .pro-only, body:not(.solo) .solo-only { display: none !important; }
 .pick.likely { border-style: dashed; }
 .pick.likely .pick-art { opacity: .28; filter: grayscale(.8); }
 .pick.likely .cname { color: var(--text-dim); font-weight: 600; }
+/* trying a suggestion (app.js previewOn): its art fills the row whose turn it is, faded, until the mouse moves
+   off; a suggested ban shows in the next ban slot, struck through */
+.pick.previewing { border-style: dashed; }
+.pick.previewing > .pick-art:not(.ghost), .pick.previewing > .pick-info:not(.ghost) { display: none; }
+.pick-art.ghost { opacity: .62; filter: saturate(.75); animation: ghost-in .3s var(--ease) backwards; }
+.pick-info.ghost { animation: ghost-in .3s var(--ease) backwards; }
+.pick-info.ghost .cname { font-style: italic; }
+@keyframes ghost-in { from { opacity: 0; } }
+.ban.preview { filter: grayscale(.35) brightness(.9); border-style: dashed; border-color: var(--red); }
+.ban.preview::after { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(45deg, transparent 46%, rgba(232, 64, 87, .85) 47%, rgba(232, 64, 87, .85) 53%, transparent 54%); }
 /* whose turn it is: the row lights in the team's colour */
 .pick.current { --pulse-rgb: var(--tc-rgb); border-color: rgba(var(--tc-rgb), .85); box-shadow: inset 0 0 0 1px rgba(var(--tc-rgb), .35), 0 0 20px rgba(var(--tc-rgb), .25);
   background: linear-gradient(var(--fade), rgba(var(--tc-rgb), .16), transparent 70%), rgba(var(--bg0-rgb), .45); animation: pulse 1.4s infinite; }
@@ -611,6 +645,13 @@ button.mini.del:hover { color: #ffd6dc; box-shadow: inset 0 0 0 1px rgba(var(--b
   transition: left .8s cubic-bezier(.16, 1, .3, 1); }
 .wb-seam::before { content: ""; position: absolute; top: 50%; left: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; transform: rotate(45deg);
   background: var(--gem); box-shadow: 0 0 10px rgba(var(--accent-rgb), .8); }
+/* trying a suggestion: the bar moves to what it would make the draft, a dashed mark stays where it is now,
+   and the numbers are underlined while they show the preview */
+.wb-was { position: absolute; top: -4px; bottom: -4px; left: var(--was, 50%); z-index: 1; width: 0; pointer-events: none; opacity: 0;
+  border-left: 1px dashed rgba(var(--accent-glint-rgb), .9); transition: opacity .2s var(--ease); }
+.meter.preview .wb-was { opacity: 1; }
+.meter.preview .wb-seam { background: var(--white); }
+.meter.preview .m-num { text-decoration: underline dotted rgba(var(--accent-rgb), .7); text-decoration-thickness: 2px; text-underline-offset: 6px; }
 .winbar.mini .wb-seam { display: none; }
 .wb-label { min-height: 18px; margin: 4px 0 0; text-align: center; font-size: 12.5px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .wb-label b { color: var(--white); }
@@ -703,6 +744,13 @@ button.mini.del:hover { color: #ffd6dc; box-shadow: inset 0 0 0 1px rgba(var(--b
 .rec:hover::before { opacity: 1; inset: 2px; }
 .rec:active { transform: translateY(0); transition-duration: .06s; }
 .rec.top { border-color: var(--gold); background: linear-gradient(180deg, var(--surface-hi), var(--surface-hi2)); box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), .12); }
+/* depth under the mouse, as on the banners: a light follows the pointer, and the card tips toward it */
+.rec:hover { background: radial-gradient(circle at calc(var(--mx, .5) * 100%) calc(var(--my, .5) * 100%), rgba(var(--accent-rgb), .17), transparent 62%), linear-gradient(180deg, var(--surface), var(--surface2)); }
+.rec.top:hover { background: radial-gradient(circle at calc(var(--mx, .5) * 100%) calc(var(--my, .5) * 100%), rgba(var(--accent-rgb), .2), transparent 62%), linear-gradient(180deg, var(--surface-hi), var(--surface-hi2)); }
+@media (hover: hover) {
+  html.fx-full .rec:hover { transform: perspective(520px) translateY(-2px) rotateX(calc((.5 - var(--my, .5)) * 9deg)) rotateY(calc((var(--mx, .5) - .5) * 9deg)); }
+  html.fx-full .rec:active { transform: perspective(520px) scale(.985); }
+}
 .rec.top::after { content: "BEST"; position: absolute; top: -8px; right: 8px; background: linear-gradient(180deg, var(--accent-hi), var(--accent)); color: var(--bg0); font-size: 10px; font-weight: 800; letter-spacing: 1px; padding: 1px 6px; border-radius: var(--radius); }
 .rec img { width: 44px; height: 44px; border-radius: var(--radius); border: 1px solid #3a4250; }
 .rec .rname { color: var(--white); font-weight: 600; }
@@ -1243,6 +1291,16 @@ button.th-tile:hover { background: var(--t-bg); color: inherit; text-shadow: non
 button.th-tile:hover::after { inset: 4px; opacity: .75; }
 button.th-tile:active { transform: translateY(0) scale(.99); color: inherit; box-shadow: 0 4px 10px rgba(0, 0, 0, .5); }
 .th-tile:hover .th-art { opacity: .8; transform: scale(1.06); }
+/* the region tiles under the mouse: a light follows the pointer; with Full effects the tile tips toward it and
+   its art drifts the other way (fx.js keeps --mx/--my) */
+.th-tile .th-art::after { content: ""; position: absolute; inset: 0; opacity: 0; mix-blend-mode: screen; transition: opacity .3s var(--ease);
+  background: radial-gradient(circle at calc(var(--mx, .5) * 100%) calc(var(--my, .5) * 100%), rgba(255, 255, 255, .24), transparent 52%); }
+.th-tile:hover .th-art::after { opacity: 1; }
+@media (hover: hover) {
+  html.fx-full button.th-tile:hover { transform: perspective(640px) translateY(-3px) rotateX(calc((.5 - var(--my, .5)) * 10deg)) rotateY(calc((var(--mx, .5) - .5) * 12deg)); }
+  html.fx-full button.th-tile:active { transform: perspective(640px) scale(.985); }
+  html.fx-full .th-tile:hover .th-art { transform: scale(1.12) translate(calc((.5 - var(--mx, .5)) * 14px), calc((.5 - var(--my, .5)) * 10px)); transition-duration: .3s; }
+}
 button.th-tile.on { border-color: var(--t-a); box-shadow: inset 0 0 0 1px var(--t-a), 0 0 22px -4px var(--t-a); }
 button.th-tile.on::after { inset: 3px; opacity: 1; }
 .th-tile.on .th-art { opacity: .85; }

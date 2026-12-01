@@ -163,21 +163,43 @@
       root.classList.remove("theme-swap");
       return setVars(t);
     }
-    // fade the old picture out, get the new one ready (downloaded and decoded, so the switch itself
-    // is a single quick frame), then recolour everything and fade the picture in
+    // get the new picture ready first (downloaded and decoded, so the switch itself is one quick frame)
     pending = t.id;
-    root.classList.add("theme-swap");
     const img = new Image();
     img.src = SPLASH(t.art);
     const ready = (img.decode ? img.decode() : new Promise((res, rej) => { img.onload = res; img.onerror = rej; })).catch(() => {});
-    const faded = new Promise((res) => setTimeout(res, 200));   // (the fade-out's length)
     const late = new Promise((res) => setTimeout(res, 1600));   // a slow connection doesn't hold the colours up
+    if (opts.at && document.startViewTransition && fxMode() === "full" && !document.hidden) {
+      Promise.race([ready, late]).then(() => {
+        if (pending !== t.id) return;   // another theme was picked meanwhile
+        pending = null;
+        portal(t, opts.at);
+      });
+      return;
+    }
+    // otherwise: fade the old picture out, then recolour everything and fade the new one in
+    root.classList.add("theme-swap");
+    const faded = new Promise((res) => setTimeout(res, 200));   // (the fade-out's length)
     Promise.race([Promise.all([ready, faded]), late]).then(() => {
       if (pending !== t.id) return;   // another theme was picked meanwhile
       pending = null;
       setVars(t);
       requestAnimationFrame(() => root.classList.remove("theme-swap"));
     });
+  }
+  // A region picked from its tile (Full effects): the new region opens out from that point like a portal. The
+  // browser photographs the page, switches the theme underneath, and the new look grows in a circle from the
+  // tile to the far corners while the region's particles burst from its centre (style.css turns off the
+  // browser's own cross-fade for this). Without view transitions it's the fade above.
+  function portal(t, { x, y }) {
+    const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    let vt;
+    try { vt = document.startViewTransition(() => setVars(t)); } catch (e) { return setVars(t); }
+    vt.ready.then(() => {
+      root.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
+        { duration: 900, easing: "cubic-bezier(.7, 0, .25, 1)", pseudoElement: "::view-transition-new(root)" });
+      ambient.cast(x, y, 1.6);
+    }).catch(() => {});
   }
   function fromServer(p) {   // the board, the tracker or your phone picked a theme: follow it here
     const id = typeof p === "string" ? p : p?.theme;
@@ -302,6 +324,9 @@
   // Ionia petals, Shurima sand, Targon stars, Void motes drawn to the centre... It only runs while the
   // page is in view: not in another tab, not while your game is on, not with particles switched off; with
   // Calm effects it holds still. About 20-70 particles (fewer on a small window), about 55 frames a second.
+  // It answers the mouse: particles part around the pointer and are swept along when it moves (Targon's stars
+  // near it join up into constellations), and a click on empty space casts the region's own burst there
+  // (a puff of snow, a swirl of petals, rising embers or bubbles; the Void's motes are pulled in instead).
   const PRESETS = {
     hextech:     { kind: "glow", n: 46, size: [0.9, 2.4], vx: [-4, 4], vy: [-15, -6], sway: 9, tw: 1, cols: ["energy", "accent", "energy-hi"] },
     piltover:    { kind: "glow", n: 40, size: [0.9, 2.2], vx: [5, 13], vy: [-10, -4], sway: 5, tw: 1.4, cols: ["accent", "accent-hi", "energy"] },
@@ -320,8 +345,11 @@
   };
   const ambient = (() => {
     const GLOW = new Set(["glow", "ember", "star", "void"]);   // (these add light: drawn with "lighter")
+    const PUSH = { star: 0.2, wisp: 0.6 };   // how hard the pointer pushes (stars barely move, mist drifts aside)
+    const CAST = { snow: 50, petal: 36, leaf: 40, bubble: -70, ember: -80, wisp: -12 };   // a cast's pull: + falls, - rises
     let cv = null, ctx = null, W = 0, H = 0, dpr = 1, raf = 0, last = 0, clock = 0;
-    let preset = PRESETS.hextech, rgbs = [], sprites = [], parts = [], bursts = [], shooting = null;
+    let preset = PRESETS.hextech, rgbs = [], sprites = [], parts = [], bursts = [], casts = [], rings = [], shooting = null;
+    const ptr = { x: 0, y: 0, vx: 0, vy: 0, at: 0, on: false };   // the mouse: where, how fast, when it last moved
     const rnd = (a, b) => a + Math.random() * (b - a);
     const rgbOf = (c) => {
       c = (c || "").trim();
@@ -361,6 +389,7 @@
       p.a = P.kind === "wisp" ? rnd(0.05, 0.11) : rnd(0.35, 0.9);
       p.rot = Math.random() * 6.283;
       p.vr = rnd(-1.2, 1.2);
+      p.ox = p.oy = 0;   // (where the pointer has pushed it: drifts back to nothing)
       if (P.kind === "void") {   // around the centre, slowly falling in
         p.r = anywhere ? rnd(40, Math.max(W, H) * 0.62) : rnd(0.5, 0.64) * Math.max(W, H);
         p.t = Math.random() * 6.283;
@@ -388,22 +417,22 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     function drawOne(p, alpha) {
-      const kind = preset.kind;
+      const kind = preset.kind, x = p.x + (p.ox || 0), y = p.y + (p.oy || 0);
       if (GLOW.has(kind) || kind === "snow" || kind === "wisp") {
         const r = kind === "wisp" ? p.s : kind === "snow" ? p.s * 2.2 : p.s * 4;
         ctx.globalAlpha = alpha;
-        ctx.drawImage(sprites[p.c], p.x - r, p.y - r, r * 2, r * 2);
+        ctx.drawImage(sprites[p.c], x - r, y - r, r * 2, r * 2);
         if (kind === "star" && alpha > 0.82 && p.s > 1.3) {   // a bright star glints
           ctx.globalAlpha = (alpha - 0.82) * 3;
           ctx.fillStyle = `rgb(${rgbs[p.c]})`;
-          ctx.fillRect(p.x - p.s * 5, p.y - 0.4, p.s * 10, 0.8);
-          ctx.fillRect(p.x - 0.4, p.y - p.s * 5, 0.8, p.s * 10);
+          ctx.fillRect(x - p.s * 5, y - 0.4, p.s * 10, 0.8);
+          ctx.fillRect(x - 0.4, y - p.s * 5, 0.8, p.s * 10);
         }
         return;
       }
       ctx.globalAlpha = alpha;
       ctx.save();
-      ctx.translate(p.x, p.y);
+      ctx.translate(x, y);
       ctx.rotate(p.rot);
       if (kind === "bubble") {
         ctx.strokeStyle = `rgba(${rgbs[p.c]},.9)`;
@@ -431,6 +460,8 @@
     }
     function step(dt) {
       const P = preset, cx = W * 0.5, cy = H * 0.42;
+      const R = 150, push = 560 * (PUSH[P.kind] ?? 1), back = Math.min(1, dt * 1.4), still = Math.max(0, 1 - dt * 5);
+      ptr.vx *= still; ptr.vy *= still;   // (a pointer that stops stops stirring; it still parts the field)
       for (const p of parts) {
         if (P.kind === "void") {
           p.t += p.w * dt * (1 + 90 / Math.max(p.r, 30));
@@ -438,13 +469,38 @@
           if (p.r < 26) spawn(p, false);
           p.x = cx + Math.cos(p.t) * p.r;
           p.y = cy + Math.sin(p.t) * p.r * 0.62;
-          continue;
+        } else {
+          p.x += (p.vx + Math.sin(clock * p.f + p.ph) * P.sway) * dt;
+          p.y += p.vy * dt;
+          p.rot += p.vr * dt;
+          if (p.x < -40 || p.x > W + 40 || p.y < -40 || p.y > H + 40) spawn(p, false);
         }
-        p.x += (p.vx + Math.sin(clock * p.f + p.ph) * P.sway) * dt;
-        p.y += p.vy * dt;
-        p.rot += p.vr * dt;
-        if (p.x < -40 || p.x > W + 40 || p.y < -40 || p.y > H + 40) spawn(p, false);
+        if (ptr.on) {   // near the pointer: pushed away from it, and carried the way it's moving
+          const dx = p.x + p.ox - ptr.x, dy = p.y + p.oy - ptr.y, d2 = dx * dx + dy * dy;
+          if (d2 < R * R) {
+            const d = Math.sqrt(d2) || 1, k = 1 - d / R;
+            p.ox += ((dx / d) * k * k * push + ptr.vx * k * 0.3) * dt;
+            p.oy += ((dy / d) * k * k * push + ptr.vy * k * 0.3) * dt;
+          }
+        }
+        if (p.ox || p.oy) {   // ...then it drifts back to its own path
+          p.ox -= p.ox * back;
+          p.oy -= p.oy * back;
+          if (Math.abs(p.ox) + Math.abs(p.oy) < 0.05) p.ox = p.oy = 0;
+        }
       }
+      for (const p of casts) {   // a cast: thrown out, slowing, then falling or rising the way the region's particles do
+        p.life += dt;
+        const drag = Math.max(0, 1 - dt * p.drag);
+        p.vx *= drag;
+        p.vy = p.vy * drag + p.grav * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.rot += p.vr * dt * 3;
+      }
+      casts = casts.filter((p) => p.life < p.max);
+      for (const r of rings) r.life += dt;
+      rings = rings.filter((r) => r.life < r.max);
       if (P.kind === "star") {   // now and then a shooting star crosses the top of the sky
         if (!shooting && Math.random() < dt / 7) shooting = { x: rnd(W * 0.1, W * 0.7), y: rnd(10, H * 0.3), vx: rnd(380, 560), vy: rnd(90, 160), life: 0 };
         if (shooting) { shooting.life += dt; shooting.x += shooting.vx * dt; shooting.y += shooting.vy * dt; if (shooting.life > 0.9) shooting = null; }
@@ -456,6 +512,20 @@
       for (const p of parts) {
         const tw = preset.tw ? 0.55 + 0.45 * Math.sin(clock * preset.tw * p.f * 3 + p.ph) : 1;
         drawOne(p, p.a * tw);
+      }
+      if (preset.kind === "star" && ptr.on && fxMode() === "full") constellations();
+      for (const p of casts) drawOne(p, p.a * Math.min(1, 2 * (1 - p.life / p.max)));
+      if (rings.length) {   // a cast's ring: out from the point (in, for the Void)
+        ctx.globalCompositeOperation = "lighter";
+        ctx.strokeStyle = `rgb(${rgbs[0]})`;
+        for (const r of rings) {
+          const k = r.life / r.max, e = 1 - Math.pow(1 - k, 3);
+          ctx.globalAlpha = (1 - k) * 0.75;
+          ctx.lineWidth = 0.6 + 1.6 * (1 - k);
+          ctx.beginPath();
+          ctx.arc(r.x, r.y, r.inward ? 4 + 116 * r.k * (1 - e) : 6 + 84 * r.k * e, 0, 6.283);
+          ctx.stroke();
+        }
       }
       if (shooting) {
         const g = ctx.createLinearGradient(shooting.x, shooting.y, shooting.x - shooting.vx * 0.18, shooting.y - shooting.vy * 0.18);
@@ -478,6 +548,26 @@
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = "source-over";
     }
+    function constellations() {   // Targon: the stars near the pointer join up, brightest close to it
+      const near = [], R = 260, LINK = 160;
+      for (const p of parts) {
+        const x = p.x + p.ox, y = p.y + p.oy, d = Math.hypot(x - ptr.x, y - ptr.y);
+        if (d < R) near.push([x, y, d]);
+      }
+      ctx.strokeStyle = `rgb(${rgbs[1] || rgbs[0]})`;
+      ctx.lineWidth = 0.9;
+      for (let i = 0; i < near.length; i++) {
+        for (let j = i + 1; j < near.length; j++) {
+          const [x1, y1, d1] = near[i], [x2, y2, d2] = near[j], d = Math.hypot(x1 - x2, y1 - y2);
+          if (d > LINK) continue;
+          ctx.globalAlpha = Math.min(1, (1 - d / LINK) * (1 - Math.max(d1, d2) / R) * 1.4);
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        }
+      }
+    }
     const fieldOn = () => partsOn && !document.hidden && !root.classList.contains("in-game");
     function frame(now) {
       raf = 0;
@@ -487,7 +577,10 @@
       clock += dt;
       const field = fieldOn() && fxMode() === "full";
       if (field) step(dt);
-      else if (!bursts.length) { ctx.clearRect(0, 0, W, H); return; }
+      else {
+        casts = []; rings = [];   // (a cast ends with the field: hidden, in game, switched off or calm)
+        if (!bursts.length) { ctx.clearRect(0, 0, W, H); return; }
+      }
       for (const b of bursts) { b.life += dt; b.vy += 120 * dt; b.vx *= 1 - dt * 1.4; b.x += b.vx * dt; b.y += b.vy * dt; }
       bursts = bursts.filter((b) => b.life < b.max);
       if (!field) { const keep = parts; parts = []; draw(); parts = keep; } else draw();
@@ -508,6 +601,7 @@
       preset = PRESETS[id] || PRESETS.hextech;
       if (!cv) return;
       colours();
+      casts = []; rings = [];
       seed();
       restart();
     }
@@ -523,6 +617,25 @@
       let t = 0;
       window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => { size(); seed(); restart(); }, 150); });
       document.addEventListener("visibilitychange", restart);
+      window.addEventListener("pointermove", (e) => {   // (the mouse or a pen: a finger is scrolling the page)
+        if (e.pointerType === "touch") return;
+        const now = performance.now(), dt = (now - ptr.at) / 1000;
+        const cap = (v) => Math.max(-3000, Math.min(3000, v));
+        if (ptr.on && dt > 0.001 && dt < 0.1) {   // its speed, smoothed
+          ptr.vx = ptr.vx * 0.6 + cap((e.clientX - ptr.x) / dt) * 0.4;
+          ptr.vy = ptr.vy * 0.6 + cap((e.clientY - ptr.y) / dt) * 0.4;
+        }
+        ptr.x = e.clientX;
+        ptr.y = e.clientY;
+        ptr.at = now;
+        ptr.on = true;
+      }, { passive: true });
+      root.addEventListener("pointerleave", () => { ptr.on = false; ptr.vx = ptr.vy = 0; });
+      // a click on empty space (the page itself, not anything on it) casts the region's burst there
+      document.addEventListener("pointerdown", (e) => {
+        const t = e.target;
+        if (e.button === 0 && (t === document.body || t === root || t.matches?.("main"))) cast(e.clientX, e.clientY);
+      }, { passive: true });
     }
     function burst(x, y, o = {}) {   // light thrown from (x, y): o.dir -1 left / 1 right / 0 all round, o.rgb, o.n
       if (!cv || !partsOn || fxMode() !== "full" || document.hidden) return;
@@ -534,7 +647,36 @@
       }
       if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
     }
-    return { theme, restart, start, burst };
+    function cast(x, y, k = 1) {   // the region's own burst at (x, y); k scales it (the portal's is bigger)
+      if (!cv || !fieldOn() || fxMode() !== "full") return;
+      const kind = preset.kind;
+      const n = Math.round((kind === "wisp" ? 7 : kind === "petal" || kind === "leaf" ? 16 : 26) * k);
+      for (let i = 0; i < n; i++) {
+        const p = spawn({}, true), ang = (i / n) * 6.283 + rnd(-0.25, 0.25);
+        p.life = 0;
+        if (kind === "void") {   // a rift: the motes fall into the point
+          const r0 = rnd(70, 130) * k;
+          p.x = x + Math.cos(ang) * r0;
+          p.y = y + Math.sin(ang) * r0;
+          p.vx = -Math.cos(ang) * r0 * 1.6;
+          p.vy = -Math.sin(ang) * r0 * 1.6;
+          p.max = 0.6; p.drag = 0; p.grav = 0;
+        } else {
+          const v = (kind === "wisp" ? rnd(30, 70) : rnd(80, 240)) * Math.sqrt(k);
+          p.x = x;
+          p.y = y;
+          p.vx = Math.cos(ang) * v;
+          p.vy = Math.sin(ang) * v;
+          p.max = rnd(0.9, 1.7); p.drag = 2.2; p.grav = CAST[kind] ?? 0;
+          if (kind === "wisp") p.a = rnd(0.16, 0.28);
+        }
+        casts.push(p);
+      }
+      rings.push({ x, y, k, life: 0, max: kind === "void" ? 0.6 : 0.75, inward: kind === "void" });
+      if (casts.length > 240) casts.splice(0, casts.length - 240);
+      if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
+    }
+    return { theme, restart, start, burst, cast };
   })();
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ambient.start); else ambient.start();
   root.classList.toggle("fx-calm", fxMode() === "calm");
@@ -565,7 +707,7 @@
     fx.querySelector(".th-fx-note").textContent = fxPref === "auto"
       ? (osCalm.matches ? "Windows has its animation effects off, so the site stays calm: choose Full to see every animation."
         : "Following Windows: its animation effects are on, so every animation plays.")
-      : fxPref === "full" ? "Every animation plays: the lock-in, the win meter, the draft-complete reveal and the region's particles."
+      : fxPref === "full" ? "Every animation plays: the lock-in, the win meter, the draft-complete reveal and the region's particles, which part around your pointer. Click any empty space to cast your region's magic."
         : "Calm: nothing moves across the page; changes fade in place.";
   }
   function openPicker() {
@@ -594,7 +736,11 @@
       document.body.appendChild(box);
       box.addEventListener("click", (e) => {
         const tile = e.target.closest(".th-tile");
-        if (tile) return apply(tile.dataset.theme, { fade: true, share: true });
+        if (tile) {   // (the portal opens from where you clicked; from the keyboard, from the tile's middle)
+          const b = tile.getBoundingClientRect();
+          const at = e.detail ? { x: e.clientX, y: e.clientY } : { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+          return apply(tile.dataset.theme, { fade: true, share: true, at });
+        }
         const fx = e.target.closest("[data-fx]");
         if (fx) return setFx(fx.dataset.fx);
         if (e.target === box || e.target.closest(".th-x")) closePicker();
@@ -628,5 +774,5 @@
   window.ACPTheme = { THEMES, apply, fromServer, openPicker, current: () => current, crest, nextArt };
   // effects for the pages: is everything allowed to move, light thrown from a point, your game running
   window.ACPFx = { full: () => fxMode() === "full", mode: () => fxPref, set: setFx, particles: setParticles,
-    burst: (x, y, o) => ambient.burst(x, y, o), setInGame };
+    burst: (x, y, o) => ambient.burst(x, y, o), cast: (x, y, k) => ambient.cast(x, y, k), setInGame };
 })();
