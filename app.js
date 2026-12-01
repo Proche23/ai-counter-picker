@@ -2664,6 +2664,26 @@ function liveBuy(d, player, players) {
   return next ? {item: next, why: "Next unowned item in the sampled build order for this champion and role."} : null;
 }
 
+// The League helper's small window shows your build during the game (the website: the helper's /show, 1.8):
+// the build path's first 6 items with the ones you own, and the next shop target with why. The same build is
+// sent again only every 20 s (the window drops one it hasn't heard about for 2 minutes); none after the game.
+const HI = { sent: "", at: 0 };
+function helperItems(d, player, buy) {
+  if (!window.acpClient?.show || !META) return;
+  let payload = null;
+  if (d && player?.me) {   // (only your own champion: not a teammate's build you clicked to look at)
+    const owned = new Set(player.items || []), id = (n) => String(META.items[n]);
+    const alt = d.build?.alt_build;
+    const route = (alt && alt.keystone === player.runes?.[0] ? alt.items : d.buy_path || []).filter((n) => META.items[n]);
+    payload = { v: VER, champ: d.champ, path: route.slice(0, 6).map((n) => ({ id: id(n), name: n, have: owned.has(id(n)) })),
+                next: buy && META.items[buy.item] ? { id: id(buy.item), name: buy.item, why: buy.why } : null };
+  }
+  const text = JSON.stringify(payload);
+  if (text === HI.sent && (!payload || Date.now() - HI.at < 20000)) return;
+  HI.sent = text;
+  HI.at = Date.now();
+  window.acpClient.show(payload);
+}
 function updateBuildAdvice() {
   const d = MB.data, box = $("#mbAdvice");
   if (!d || !box) return;
@@ -2674,9 +2694,11 @@ function updateBuildAdvice() {
     const buy = liveBuy(d, player, game.players);
     if (buy) html += `<h3>Next shop target</h3><div class="buyrow">${itemTile(buy.item)}<p>${esc(buy.why)}</p></div>`;
     html += `<h3>Runes equipped</h3><p>${player.runes?.length ? player.runes.map(esc).join(" · ") : "Waiting for rune details from League."}</p>`;
+    helperItems(d, player, buy);
   } else if (!game && d.draft_rune) {
     html = `<h3>Draft keystone</h3><div class="rune key">${img(runeImg(d.draft_rune.name), "")}${esc(d.draft_rune.name)}</div><p>${esc(d.draft_rune.why)}</p>`;
   }
+  if (!player) helperItems(null);
   const reference = $("#mbRuneReference");
   if (reference) reference.hidden = !!player;
   if (MB.advice !== html) { box.innerHTML = html; MB.advice = html; }
