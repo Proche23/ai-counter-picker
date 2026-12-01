@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script src="web-shim.js?v=bc110f5cf5"></script>
+<script src="web-shim.js?v=16c138adc9"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#010a13">
 <title>AI Counter Picker</title>
@@ -10,16 +10,19 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=bc110f5cf5">
-<script src="theme.js?v=bc110f5cf5"></script>
+<link rel="stylesheet" href="style.css?v=16c138adc9">
+<script src="theme.js?v=16c138adc9"></script>
 </head>
 <body>
-<!-- the two tabs: the draft board (pro games), and My Stats (your own games next to the pros) -->
-<nav class="modebar" id="modeBar" aria-label="Draft board or My Stats">
+<!-- the tabs: the draft board (pro games), My Stats (your own games next to the pros) and the Ranked Ladder
+     (the draft board at your rank, from every ranked game there: LoLalytics, read on this PC; not on the website) -->
+<nav class="modebar" id="modeBar" aria-label="Draft board, My Stats or Ranked Ladder">
   <div class="mode-tabs" role="tablist">
     <button type="button" role="tab" class="mode-tab" data-mode="pro" aria-selected="true" title="Picks, bans and win chances from pro games (LCK, LPL, internationals)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 9.9 5.4l4.3.6-3.1 3 .7 4.3L8 11.3l-3.8 2 .7-4.3-3.1-3 4.3-.6Z"/></svg><span class="mt-name">Pro play</span><small>pro games only: LCK, LPL, internationals</small></button>
     <button type="button" role="tab" class="mode-tab" data-mode="stats" aria-selected="false" title="Your recent games from your League client next to the average pro in your role: every stat"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5h11"/><path d="M4.5 11V8M8 11V4.5M11.5 11V6.5"/></svg><span class="mt-name">My Stats</span><small>your games next to the pro average</small></button>
+    <button type="button" role="tab" class="mode-tab" data-mode="ladder" aria-selected="false" title="The draft board at your rank: win rates from every ranked game there (LoLalytics), the exact win rate against each enemy pick, bans and open roles counted"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 1.5v13M11.5 1.5v13M4.5 4.5h7M4.5 8h7M4.5 11.5h7"/></svg><span class="mt-name">Ranked Ladder</span><small>your rank: exact win rates vs every pick</small></button>
   </div>
+  <div class="rank-pick" id="rankPick" role="group" aria-label="Your rank" hidden></div>
   <span class="mode-note" id="modeNote"></span>
 </nav>
 <header class="top">
@@ -176,10 +179,10 @@
   <span id="modelBadge"></span>
   <span>Pro match data: <a href="https://lol.fandom.com" target="_blank" rel="noopener">Leaguepedia</a> (CC BY-SA 3.0) · Game data &amp; icons: Riot Data Dragon · Not endorsed by Riot Games.</span>
 <span class="legal">AI Counter Picker isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. Pro match data from Leaguepedia (CC BY-SA 3.0).</span></footer>
-<script src="fx.js?v=bc110f5cf5"></script>
-<script src="matchups.js?v=bc110f5cf5"></script>
-<script src="mystats.js?v=bc110f5cf5"></script>
-<script src="casual-lobby.js?v=bc110f5cf5"></script>
-<script src="app.js?v=bc110f5cf5"></script>
+<script src="fx.js?v=16c138adc9"></script>
+<script src="matchups.js?v=16c138adc9"></script>
+<script src="mystats.js?v=16c138adc9"></script>
+<script src="casual-lobby.js?v=16c138adc9"></script>
+<script src="app.js?v=16c138adc9"></script>
 </body>
 </html>

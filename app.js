@@ -16,15 +16,17 @@ const DRIVER_LABEL = {
   with_your_picks: "with your picks", champion: "champion strength", player_comfort: "player comfort",
   vs_lane: "lane matchup",
 };
-// solo queue mode: the board answers from one rank's solo queue games (this season) instead of pro games
+// the Ranked Ladder tab: the board answers from every ranked game at one rank (LoLalytics, read on this PC:
+// acp/ladder.py) instead of pro games. (It's still "solo" in the code's older names: soloMode, SOLO.)
 const RANKS = ["iron", "bronze", "silver", "gold", "platinum", "emerald", "diamond", "master"];
 const RANK_LABEL = { iron: "Iron", bronze: "Bronze", silver: "Silver", gold: "Gold", platinum: "Platinum",
   emerald: "Emerald", diamond: "Diamond", master: "Master+" };
 const RANK_COLOR = { iron: "#8a7b74", bronze: "#b77b55", silver: "#a8bac4", gold: "#e0b252", platinum: "#4fc2ad",
   emerald: "#34c77b", diamond: "#7d99f5", master: "#bd74ee" };
-const SOLO = { data: null, error: null, timer: 0 };   // /api/soloq/ranks: every rank's games, the lab's findings
-const soloMode = () => S.mode === "solo";
-const rankName = () => RANK_LABEL[S.rank] || "Solo queue";
+const SOLO = { data: null, error: null, timer: 0 };   // (the old Solo queue tab's rank data: unused by the Ranked Ladder)
+const LADDER = { timer: 0 };   // asking again while pages the draft needs are still on their way from LoLalytics
+const soloMode = () => S.mode === "ladder";
+const rankName = () => RANK_LABEL[S.rank] || "Ranked";
 const GAMES = () => (soloMode() ? `${rankName()} games` : "pro games");   // what the numbers on the board come from
 const short = (n) => (n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 
@@ -40,7 +42,8 @@ let META = null, VER = "", CHAMPS = [], BY_NAME = {}, KEY = {}, ALIAS = {};
 let POOL = null;   // your saved account's champions per role (from the Players page look-ups)
 let SWAP = null;      // {side, idx}: the pick being swapped; the next champion typed replaces it
 let CLEARED = null;   // the draft before "Clear draft", so Undo can bring it back
-let S = loadState() || freshState({ mode: location.hash === "#stats" ? "stats" : "pro" });
+let S = loadState() || freshState({ mode: location.hash === "#stats" ? "stats"
+  : location.hash === "#ladder" && !document.documentElement.classList.contains("web") ? "ladder" : "pro" });
 let SHARED = null;   // a draft opened from a link (#d=...), applied once the champion list is in
 let RES = null;
 let LAST_P = 0.5;
@@ -96,7 +99,10 @@ function loadState() {
     }
     if (!Array.isArray(s.poolOff)) s.poolOff = [];
     if (s.mode === "solo") s.solo = !!s.proSolo;   // (saved on the old Solo queue tab: the switch as it was on the board)
-    s.mode = location.hash === "#stats" ? "stats" : "pro";   // the board, unless the link says My Stats
+    const ladder = (s.mode === "ladder" || s.mode === "solo")   // (the Ranked Ladder stays on, like the old Solo queue tab's rank;
+      && !document.documentElement.classList.contains("web");   //  not on the website: it reads LoLalytics from your PC)
+    s.mode = location.hash === "#stats" ? "stats" : location.hash === "#ladder" || (ladder && !location.hash) ? "ladder" : "pro";
+    if (s.mode === "ladder" && document.documentElement.classList.contains("web")) s.mode = "pro";
     return s;
   }
   catch (e) { return null; }
@@ -192,7 +198,11 @@ async function init() {
   openSharedDraft();
   renderMode();
   if (S.mode === "stats") window.ACPMyStats?.open(STATS_HELP);   // (opened from a My Stats link)
-  window.addEventListener("hashchange", () => { if (location.hash === "#stats") setMode("stats"); else if (!location.hash) setMode("pro", true); });
+  window.addEventListener("hashchange", () => {
+    if (location.hash === "#stats") setMode("stats");
+    else if (location.hash === "#ladder") setMode("ladder");
+    else if (!location.hash) setMode("pro", true);
+  });
   await refresh();
   if (!PHONE_VIEW) $("#champInput").focus({ preventScroll: true });   // (no jump: the draft at the top stays in view; on a phone it would pop the keyboard up)
   clientLoop();   // follow the League client from here on
@@ -200,13 +210,14 @@ async function init() {
 
 /* ------------------------------------------------- pro play / solo queue */
 function renderBadge() {   // the data line under the header: what the board's numbers come from
-  const sm = (soloMode() && RES?.summary?.solo ? RES.summary : null);
-  if (sm) {
-    const sq = sm.solo;
-    $("#dataBadge").textContent = `${sm.games.toLocaleString()} ${sq.label} solo queue games this season${sq.timelines ? ` (${sq.timelines.toLocaleString()} minute by minute)` : ""} · newest patch ${sm.latest_patch} · nearby ranks add evidence`;
+  if (soloMode()) {   // the Ranked Ladder: which rank, how many games, and whether pages are still coming in
+    const L = RES?.mode === "ladder" ? RES.ladder : null;
+    const more = L?.pending ? ` · reading ${L.pending} more page${L.pending === 1 ? "" : "s"} from LoLalytics…` : "";
+    $("#dataBadge").innerHTML = L?.games
+      ? `Ranked Ladder · <b>${esc(L.label)}</b> · ${L.games.toLocaleString()} ranked games${L.patch ? ` on patch ${esc(L.patch)}` : ""}, from <a href="${esc(L.url)}" target="_blank" rel="noopener">LoLalytics</a>${more}${L.error ? ` · ${esc(L.error)}` : ""}`
+      : `Ranked Ladder · <b>${esc(rankName())}</b> · reading LoLalytics…${L?.error ? ` ${esc(L.error)}` : ""}`;
     return;
   }
-  if (soloMode()) { $("#dataBadge").textContent = `Solo queue · ${rankName()}`; return; }
   const p = META.summary;
   const leagues = Object.keys(p.leagues).map((l) => LEAGUE_SHORT[l] || l).join(" · ");
   $("#dataBadge").textContent = `${p.games.toLocaleString()} pro games · ${leagues}${p.region_games ? ` · +${p.region_games.toLocaleString()} from other regions` : ""} · newest: ${p.latest_event}, patch ${p.latest_patch}`;
@@ -229,24 +240,25 @@ function renderMode() {   // the tab strip at the top: the draft board, or My St
     $("#modeNote").innerHTML = "Your own games next to the <b>average pro</b> in your role, stat by stat";
     return;
   }
-  const rp = $("#rankPick");
-  if (rp) rp.hidden = !solo;
-  const ranks = SOLO.data?.ranks || {};
-  if (solo && rp) {
-    rp.innerHTML = RANKS.map((r) => {
-      const d = ranks[r] || {}, n = d.games || 0, on = r === S.rank;
-      const tip = n ? `${RANK_LABEL[r]}: ${n.toLocaleString()} solo queue games this season${d.timelines ? `, ${d.timelines.toLocaleString()} minute by minute` : ""}${d.patch ? ` · newest patch ${d.patch}` : ""}${d.fitted ? ` · tested ${d.fitted}` : " · not tested by the lab yet"}`
-        : `${RANK_LABEL[r]}: no games downloaded yet`;
-      return `<button type="button" class="rank-chip${on ? " on" : ""}${n ? "" : " empty"}" data-rank="${r}" style="--rk:${RANK_COLOR[r]}" aria-pressed="${on}" title="${esc(tip)}"><i class="rk-gem" aria-hidden="true"></i><span>${RANK_LABEL[r]}</span>${SOLO.data ? `<small>${n ? short(n) : "–"}</small>` : ""}</button>`;
+  const rp = $("#rankPick");   // the Ranked Ladder: your rank (its games are LoLalytics', read on this PC)
+  if (rp) {
+    rp.hidden = !solo;
+    if (solo) rp.innerHTML = RANKS.map((r) => {
+      const on = r === S.rank;
+      return `<button type="button" class="rank-chip${on ? " on" : ""}" data-rank="${r}" style="--rk:${RANK_COLOR[r]}" aria-pressed="${on}" title="${esc(`${RANK_LABEL[r]}: every ranked game at ${RANK_LABEL[r]}, from LoLalytics`)}"><i class="rk-gem" aria-hidden="true"></i><span>${RANK_LABEL[r]}</span></button>`;
     }).join("");
   }
-  const dl = SOLO.data?.download;
-  const spin = '<span class="spin-inline" aria-hidden="true"></span>';
-  $("#modeNote").innerHTML = !solo ? "The pro board: picks, bans and win chances from <b>pro games only</b>, never solo queue"
-    : !dl?.running ? ""
-    : dl.phase === "learning" ? `${spin} the lab is learning from the new games`
-    : dl.phase === "publishing" ? `${spin} putting the new games on the website`
-    : dl.tier === "ranks" ? `${spin} downloading: ${(dl.added || 0).toLocaleString()} games so far` : "";
+  $("#modeNote").innerHTML = solo ? "" : "The pro board: picks, bans and win chances from <b>pro games only</b>, never solo queue";
+  shareLadder();
+}
+// the draft tracker follows the board onto the Ranked Ladder: the rank while this tab is on, "" on the pro
+// board (a shared setting: acp/settings.py), sent only when it changes; not on the website (no Ranked Ladder there)
+function shareLadder() {
+  if (document.documentElement.classList.contains("web") || S.mode === "stats") return;
+  const v = soloMode() ? S.rank : "";
+  if (LADDER.shared === v) return;
+  LADDER.shared = v;
+  fetch("/api/prefs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ladder: v }) }).catch(() => {});
 }
 
 async function loadSolo() {   // every rank's games and the lab's findings (again every few seconds while a download runs)
@@ -266,11 +278,15 @@ function pageLink(a) {   // a header link to this page's own tabs: "pro" (Draft)
   const href = a?.getAttribute("href") || "";
   return /^\.?\/#stats$/.test(href) ? "stats" : (href === "/" || href === "./") ? "pro" : null;
 }
-function setMode(mode, quiet = false) {   // the tabs at the top: the draft board ("pro") or My Stats ("stats")
-  if (mode === S.mode || !["pro", "stats"].includes(mode)) return;
+function setMode(mode, quiet = false) {   // the tabs at the top: the pro board ("pro"), the Ranked Ladder ("ladder") or My Stats ("stats")
+  if (mode === S.mode || !["pro", "stats", "ladder"].includes(mode)) return;
+  if (mode === "ladder" && isWeb()) return;   // (the Ranked Ladder reads LoLalytics from your PC: the desktop board only)
+  const board = S.mode !== "stats" ? S.mode : null;   // (the board's data the screen shows now)
   S.mode = mode;
-  try { window.history.replaceState(null, "", mode === "stats" ? "#stats" : location.pathname + location.search); } catch (e) { /* (an old browser) */ }
+  clearTimeout(LADDER.timer);
+  try { window.history.replaceState(null, "", mode === "stats" ? "#stats" : mode === "ladder" ? "#ladder" : location.pathname + location.search); } catch (e) { /* (an old browser) */ }
   renderMode();
+  renderBadge();
   if (mode === "stats") {
     window.ACPMyStats?.open(STATS_HELP);
     window.scrollTo({ top: 0 });
@@ -278,15 +294,18 @@ function setMode(mode, quiet = false) {   // the tabs at the top: the draft boar
   }
   window.ACPMyStats?.close();
   if (!quiet) window.scrollTo({ top: 0 });
-  if (!RES && !busy) refresh();
+  if (mode === "ladder") toast(`Ranked Ladder: ${rankName()} win rates and matchups from every ranked game at that rank (LoLalytics)`);
+  if (!RES || (board && board !== mode)) refresh();   // (pro and ladder answer from different data: ask again)
 }
 function setRank(rank) {
   if (!RANKS.includes(rank) || rank === S.rank) return;
   S.rank = rank;
+  S.rankPicked = true;   // (your choice: the client's rank no longer moves it)
   SOLO.error = null;
+  clearTimeout(LADDER.timer);
   renderMode();
-  renderSoloCard();
-  toast(`${RANK_LABEL[rank]}: picks, matchups, builds and the live win chance from ${RANK_LABEL[rank]} games`);
+  renderBadge();
+  toast(`${RANK_LABEL[rank]}: win rates, matchups and likely picks from every ${RANK_LABEL[rank]} ranked game (LoLalytics)`);
   refresh();
 }
 
@@ -747,7 +766,7 @@ async function refresh(afterLock = false) {
       keep: following() ? (CL.hover[S.us] || []).filter(Boolean) : [],   // teammates' planned picks: don't suggest banning them
       hover: following() && CL.cs.turn?.mine ? CL.myHover : null,         // what you're hovering: how it ranks
     });
-    if (soloMode()) Object.assign(body, { mode: "solo", rank: S.rank, asOf: null });   // one rank's solo queue games
+    if (soloMode()) Object.assign(body, { mode: "ladder", rank: S.rank, asOf: null });   // the Ranked Ladder: LoLalytics at your rank
     const r = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const data = await r.json();
     if (body.solo && body.role !== S.myRole) { pending = true; return; }
@@ -764,6 +783,8 @@ async function refresh(afterLock = false) {
       SOLO.error = null;
       RES = data;
       render();
+      clearTimeout(LADDER.timer);   // the Ranked Ladder: pages this draft needs are still coming in: ask again shortly
+      if (soloMode() && data.ladder?.pending > 0) LADDER.timer = setTimeout(() => { if (soloMode() && !document.hidden) refresh(); }, 3000);
     }
   } catch (e) {
     toast("Can't reach the server. Is serve.py running?");
@@ -1110,6 +1131,9 @@ const METER = { shown: 0.5, raf: 0, label: "", drawn: false, picks: 0 };
 const winBefore = (r) => r.meter?.before ?? r.evidence.win_before;
 const winAfter = (r) => r.meter?.after ?? r.evidence.win_after;
 const winGain = (r) => (r.meter ? (r.meter.after - r.meter.before) * 100 : r.components.win);
+// the Ranked Ladder's exact numbers on a suggestion: against the lane opponent once there is one, else at the rank
+const ladderNote = (ev) => (!ev?.rank ? "" : ev.lane ? ` · <b>${pct1(ev.lane.wr)}</b> vs ${esc(ev.lane.opp)}`
+  : ev.wr != null ? ` · ${pct1(ev.wr)} in ${esc(ev.rank)}` : "");
 const REVEAL = { done: true, key: "" };   // (a draft that's already complete when the page opens isn't revealed)
 function meterTo(p, from = null) {
   cancelAnimationFrame(METER.raf);
@@ -1190,7 +1214,8 @@ function renderWinbar() {
   $("#bluePct").textContent = pct(pBlue);
   $("#redPct").textContent = pct(1 - pBlue);
   const elo = RES.elo || {};
-  $("#wbNote").textContent = RES.model_key === "team"
+  $("#wbNote").textContent = soloMode() ? `Every ${rankName()} ranked game (LoLalytics): each champion's win rate there, plus the exact win rate of every matchup`
+    : RES.model_key === "team"
     ? `Includes team strength: ${S.blueTeam} ${Math.round(elo.B)} vs ${S.redTeam} ${Math.round(elo.R)} rating`
     : RES.model_key === "players" ? "Includes your players' pro records on each champion" : "Draft only: pick both teams for the full model";
 }
@@ -1328,13 +1353,15 @@ function renderRecs() {
     const hv = following() && RES.solo_turn === "me" ? CL.myHover : null;
     box.innerHTML = (RES.recs || []).map((r, i) => {
       const d = winGain(r);
-      const pro = proTop.has(r.champ) ? `<span class="pro" title="Also one of the 3 picks pro teams most often make here">PROS</span>` : "";
+      const pro = !proTop.has(r.champ) ? "" : soloMode()
+        ? `<span class="pro" title="One of the 3 champions most picked here at ${esc(rankName())}">POPULAR</span>`
+        : `<span class="pro" title="Also one of the 3 picks pro teams most often make here">PROS</span>`;
       const hov = r.champ === hv ? `<span class="hov" title="You're hovering this champion in the client">HOVER</span>` : "";
       const ban = canBan ? `<button class="mini ban-it" data-ban="${esc(r.champ)}" title="${esc(r.champ)} is banned in your game: take it out of the suggestions">⊘</button>` : "";
       const sq = r.evidence.solo ? `<span class="sq" title="Few pro games as ${ROLE_NAME[r.role]} (${r.evidence.games || 0}), so solo queue games help rate it: ${pct(r.evidence.solo.wr)} win rate in ${r.evidence.solo.games.toLocaleString()} high-elo solo queue games. Pro records are untouched.">SOLO Q</span>` : "";
       return `<div class="rec ${i === 0 ? "top" : ""} ${hov ? "hovered" : ""}" data-name="${esc(r.champ)}" data-role="${r.role}">${ban}
         ${img(champImg(r.champ), r.champ)}<div><div class="rname">${esc(r.champ)} ${pro}${sq}${hov}</div>
-        <div class="rrole">${ROLE_NAME[r.role]}</div>
+        <div class="rrole">${ROLE_NAME[r.role]}${ladderNote(r.evidence)}</div>
         <div class="rscore">${r.rating.toFixed(1)} <span class="rdelta ${d >= 0 ? "pos" : "neg"}">${signed(d)}% win</span></div></div></div>`;
     }).join("");
   }
@@ -1416,11 +1443,11 @@ async function openProfile(name, role = null) {
   body.innerHTML = `<p class="muted">Loading ${esc(name)}…</p>`;
   modal.classList.add("open");
   try {
-    const q = new URLSearchParams({ name, ...(soloMode() ? { mode: "solo", rank: S.rank } : {}) });
+    const q = new URLSearchParams({ name });   // (pro games: the Ranked Ladder has no champion pages of its own)
     if (role) q.set("role", role);
     const r = await fetch(`/api/champion?${q}`);
     const p = await r.json();
-    if (!r.ok || p.error) { body.innerHTML = `<p>${esc(p.error || `No ${GAMES()} for this champion.`)}</p>`; return; }
+    if (!r.ok || p.error) { body.innerHTML = `<p>${esc(p.error || `No pro games for this champion.`)}</p>`; return; }
     const lanes = (lst) => lst.map(([, o, rec]) => chip(o, rec)).join("") || '<span class="muted">not enough games</span>';
     const len = p.length || {};
     body.innerHTML = `<div class="profile-head">${img(champImg(p.champ), p.champ)}<div><h2 id="modalTitle">${esc(p.champ)}</h2>
@@ -1452,14 +1479,19 @@ function reasonsHTML(rec) {
   const drv = Object.entries(ev.drivers || {}).filter(([, v]) => Math.abs(v) >= 0.1).sort((a, b) => b[1] - a[1]).slice(0, 3);
   out.push(["Win model", `${pct1(winBefore(rec))} → <b>${pct1(winAfter(rec))}</b> <span class="delta ${winGain(rec) >= 0 ? "pos" : "neg"}">(${signed(winGain(rec))} pts)</span>
     ${drv.length ? `<div class="muted">${drv.map(([n, v]) => `${DRIVER_LABEL[n]} ${signed(v)}`).join(" · ")}</div>` : ""}`]);
-  const recent = ev.recent_n ? `${ev.recent_record} recently` : "no recent games";
-  out.push(["Meta", `${pct(ev.presence)} presence (${pct(ev.pick)} pick, ${pct(ev.ban)} ban) · ${recent} · ${ev.record} overall`]);
+  if (ev.rank) {   // the Ranked Ladder: the exact rates at that rank (LoLalytics), against every champion they've picked
+    out.push([esc(ev.rank), `<b>${pct1(ev.wr)}</b> win rate in ${(ev.games || 0).toLocaleString()} games · ${pct1(ev.pick)} pick · ${pct1(ev.ban)} ban`]);
+    if (ev.vs?.length) out.push(["vs their picks", ev.vs.map((v) => `${esc(v.champ)} <b>${pct1(v.wr)}</b> <span class="muted">(${v.n.toLocaleString()} games)</span>`).join(" · ")]);
+  } else {
+    const recent = ev.recent_n ? `${ev.recent_record} recently` : "no recent games";
+    out.push(["Meta", `${pct(ev.presence)} presence (${pct(ev.pick)} pick, ${pct(ev.ban)} ban) · ${recent} · ${ev.record} overall`]);
+  }
   if (ev.solo) out.push(["Solo queue", `only ${ev.games || 0} pro game${ev.games === 1 ? "" : "s"} in this role, so solo queue counts too: <b>${pct(ev.solo.wr)}</b> win rate in ${ev.solo.games.toLocaleString()} games (<a href="soloq.html#${encodeURIComponent(rec.champ)}/${rec.role}">matchups</a>)`]);
-  if (ev.lane) out.push(["Lane", `${ev.lane.record} vs ${esc(ev.lane.opp)}`]);
-  if (ev.duo && ev.duo.n >= 3) out.push(["2v2", `${ev.duo.record} vs ${esc(ev.duo.opp)}`]);
+  if (ev.lane && !ev.rank) out.push(["Lane", `${ev.lane.record} vs ${esc(ev.lane.opp)}`]);
+  if (ev.duo && ev.duo.n >= 3 && !ev.rank) out.push(["2v2", `${ev.duo.record} vs ${esc(ev.duo.opp)}`]);
   const syn = rec.synergy.filter((s) => s[0] >= 0.015 && s[3] >= 3 && recordWin(s[2])).slice(0, 2);
   if (syn.length) out.push(["Synergy", syn.map((s) => `${s[2]} with ${esc(s[1])}`).join(", ")]);
-  const cnt = rec.counters.filter((c) => c[0] >= 0.02 && c[3] >= 3 && recordWin(c[2])).slice(0, 2);
+  const cnt = ev.rank ? [] : rec.counters.filter((c) => c[0] >= 0.02 && c[3] >= 3 && recordWin(c[2])).slice(0, 2);
   if (cnt.length) out.push(["Counters", cnt.map((c) => `${c[2]} vs ${esc(c[1])}`).join(", ")]);
   if (rec.fit_notes.length) out.push(["Comp", esc(rec.fit_notes.join("; "))]);
   if (ev.blind_share != null) {
@@ -1518,11 +1550,13 @@ function verdictHTML() {
   const ci = v.ci ? `<div class="muted">90% range: Blue ${pct(v.ci[0])}-${pct(v.ci[1])}</div>` : "";
   const team = v.team_only != null
     ? `<p>Teams${v.map_side ? " + map side" : ""} alone: <b>Blue ${pct(v.team_only)}</b> (ratings ${Math.round(v.elo.B)} vs ${Math.round(v.elo.R)}). With this draft: <b>${pct(pb)}</b>.</p>` : "";
-  return `<h2>Verdict</h2>
+  const ladder = v.model === "ladder";   // (the Ranked Ladder: LoLalytics' rates at a rank, added up)
+  return `<h2>Verdict${ladder ? ` <span class="muted">· ${esc(v.rank || rankName())} ranked games</span>` : ""}</h2>
     <div class="two"><div><div class="big" style="color:var(--blue)">${pct1(pb)}</div><div class="muted">Blue win chance</div></div>
     <div><div class="big" style="color:var(--red)">${pct1(1 - pb)}</div><div class="muted">Red win chance</div></div></div>
     ${ci}${team}
     <h3>Blue's edges</h3>${drivers("B")}<h3>Red's edges</h3>${drivers("R")}
+    ${ladder ? `<p class="muted">From every ${esc(v.rank || rankName())} ranked game on LoLalytics: each champion's win rate in its lane, plus the exact win rate of every matchup between the two teams, added up. Not fitted on games, so it's a guide; who plays it decides more in solo queue.</p>` : ""}
     ${acc ? `<p class="muted">The win model predicted ${(v.info?.games || 0).toLocaleString()} pro games before their results and called ${pct1(acc)} correctly. Draft is one part of a pro game; execution decides the rest. <a href="lab.html">See the lab report</a>.</p>` : ""}
     ${v.calibration ? `<p class="muted">At this confidence (${esc(v.calibration.bucket)}) the favored side won ${v.calibration.won}/${v.calibration.games} backtested games.</p>` : ""}`;
 }
@@ -1542,7 +1576,7 @@ function waysHTML() {   // the finished draft: how each team wins and how it los
     </div>`;
   };
   return `<h2>Ways to win and lose</h2>
-    <p class="muted">For each team, from how ${GAMES()} with these champions went. The % is the draft's win chance; how the game is played decides the rest.</p>
+    <p class="muted">For each team, from how pro games with these champions went. The % is the draft's win chance; how the game is played decides the rest.</p>
     <div class="ways">${col("B")}${col("R")}</div>`;
 }
 
@@ -1717,8 +1751,8 @@ function applyLiveCard() {
 }
 
 function buildHTML(bd) {
-  if (!bd) return `<h2>Runes &amp; items</h2><p class='muted'>No ${GAMES()} for this champion in this role.</p>`;
-  return `<h2>Runes · ${esc(bd.champion)} <span class="muted">(${ROLE_NAME[bd.role]}, ${bd.n} ${GAMES()})</span></h2>`
+  if (!bd) return `<h2>Runes &amp; items</h2><p class='muted'>No pro games for this champion in this role.</p>`;
+  return `<h2>Runes · ${esc(bd.champion)} <span class="muted">(${ROLE_NAME[bd.role]}, ${bd.n} pro games)</span></h2>`
     + runesHTML(bd) + spellsHTML(bd) + itemsHTML(bd) + skillsHTML(bd.skills);
 }
 function runesHTML(bd) {   // the rune page, other keystones, and lane-dependent choices
@@ -1905,6 +1939,15 @@ function unpaired() {   // phone mode: this phone's pairing was reset on the PC.
 
 function applyClient(st, force = false) {
   CL.st = st;
+  // the Ranked Ladder starts at your own solo queue rank, once per account (a rank you choose yourself stays)
+  if (st.tier && st.account && LADDER.autoFor !== st.account) {
+    LADDER.autoFor = st.account;
+    const r = ["master", "grandmaster", "challenger"].includes(st.tier) ? "master" : st.tier;
+    if (RANKS.includes(r) && !S.rankPicked && r !== S.rank) {
+      S.rank = r;
+      if (soloMode()) { renderMode(); renderBadge(); refresh(); }
+    }
+  }
   CL.cs = st.status === "on" && st.phase === "ChampSelect" && st.champ_select ? st.champ_select : null;
   CL.game = st.status === "on" && st.game ? st.game : null;
   window.ACPFx?.setInGame(!!CL.game);   // (your game is on: the particles and the art turns rest until it ends)
@@ -2584,7 +2627,7 @@ function renderMyBuild() {
   $("#mbBody").textContent = "";
   const req = ++MB.req;
   $("#mbBody").classList.add("loading");
-  const q = new URLSearchParams({ name: cur.champ, role, vs, enemies: enemies.join(","), ...(soloMode() ? { mode: "solo", rank: S.rank } : {}) });
+  const q = new URLSearchParams({ name: cur.champ, role, vs, enemies: enemies.join(",") })   // (pro builds, on the Ranked Ladder too);
   fetch(`/api/my-build?${q}`).then((r) => r.json()).then((d) => {
     if (req !== MB.req) return;   // a newer click or pick came in meanwhile
     MB.data = d;
@@ -2640,12 +2683,12 @@ function updateBuildAdvice() {
 }
 
 function myBuildHTML(d) {
-  if (d.error || !d.build) return `<p class="muted">${esc(d.error || `No ${GAMES()} for this champion in this role yet.`)}</p>`;
+  if (d.error || !d.build) return `<p class="muted">${esc(d.error || `No pro games for this champion in this role yet.`)}</p>`;
   const bd = d.build;
-  const lane = d.vs ? (d.lane ? ` · <b>${esc(d.lane.record)}</b> in ${GAMES()} vs ${esc(d.vs)}` : ` · no ${GAMES()} vs ${esc(d.vs)} yet`) : " · your lane opponent isn't picked yet";
+  const lane = d.vs ? (d.lane ? ` · <b>${esc(d.lane.record)}</b> in pro games vs ${esc(d.vs)}` : ` · no pro games vs ${esc(d.vs)} yet`) : " · your lane opponent isn't picked yet";
   let h = `<div class="mb-title">${img(champImg(d.champ), d.champ)}<div>
       <div class="mb-name">${esc(d.champ)} <span>${ROLE_NAME[d.role] || ""}${d.vs ? ` vs ${esc(d.vs)}` : ""}</span></div>
-      <div class="muted">${bd.n} ${GAMES()}${lane}</div></div></div>`;
+      <div class="muted">${bd.n} pro games${lane}</div></div></div>`;
   const en = d.enemy;
   if (en) {
     const bits = [`${pct(1 - en.ap)} physical / ${pct(en.ap)} magic damage`];
