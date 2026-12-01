@@ -1104,6 +1104,12 @@ function renderTeams(instant = false) {   // instant: draw a just-typed champion
    picks start. When the last pick locks in, the draft-complete reveal plays once: the banner lights in the
    favoured team's colour, their side glows, the numbers count up from even and light is thrown toward them. */
 const METER = { shown: 0.5, raf: 0, label: "", drawn: false, picks: 0 };
+// A suggestion's win chance for the side that would pick it, now and once it's picked. The server works both out
+// with the meter's own formula (advisor _meter, Engine.p_blue), so the card's gain, the preview and the meter after
+// the pick agree; a server started before that only has the engine's own estimate from the picking side.
+const winBefore = (r) => r.meter?.before ?? r.evidence.win_before;
+const winAfter = (r) => r.meter?.after ?? r.evidence.win_after;
+const winGain = (r) => (r.meter ? (r.meter.after - r.meter.before) * 100 : r.components.win);
 const REVEAL = { done: true, key: "" };   // (a draft that's already complete when the page opens isn't revealed)
 function meterTo(p, from = null) {
   cancelAnimationFrame(METER.raf);
@@ -1158,11 +1164,10 @@ function renderWinbar() {
     pBlue = RES.verdict.p_blue;
     label = "Final draft";
   } else if (RES.recs?.length) {
-    const ev = RES.recs[0].evidence;
-    const side = RES.acting;
-    pBlue = side === "B" ? ev.win_before : 1 - ev.win_before;
+    const r0 = RES.recs[0], side = RES.acting;
+    pBlue = RES.p_blue_now ?? (side === "B" ? winBefore(r0) : 1 - winBefore(r0));
     label = S.loaded ? "So far: the rest of the champions still to come"
-      : `With <b>${esc(RES.recs[0].champ)}</b>: <span class="to-${side}">${SIDE[side]} ${pct1(ev.win_after)}</span>`;
+      : `With <b>${esc(r0.champ)}</b>: <span class="to-${side}">${SIDE[side]} ${pct1(winAfter(r0))}</span>`;
   } else if (RES.p_blue_now != null) pBlue = RES.p_blue_now;
   if (!S.blue.length && !S.red.length) pBlue = 0.5;   // out of a game: an even 50/50 (see above)
   const before = LAST_P;
@@ -1192,8 +1197,12 @@ function renderWinbar() {
 
 /* Try a suggestion before you pick it: with the mouse over a suggested pick, its art fills your team's next
    row and the meter moves to what it would make the draft (a faint mark stays where it is now); over a
-   suggested ban, the champion shows in the next ban slot. Moving off puts everything back. */
-const PREVIEW = { el: null, row: null, slot: null, splash: "" };
+   suggested ban, the champion shows in the next ban slot. Moving off puts everything back. Cards drawn under a
+   mouse that hasn't moved (right after a click) wait for it to move, so the meter first shows the real new
+   draft, not the next suggestion that happens to land under the pointer. */
+const PREVIEW = { el: null, row: null, slot: null, splash: "", still: { x: -1, y: -1 } };
+const PTR = { x: -1, y: -1 };   // (where the mouse last was)
+document.addEventListener("pointermove", (e) => { PTR.x = e.clientX; PTR.y = e.clientY; }, { passive: true });
 function previewOn(card) {
   if (PREVIEW.el === card || !RES?.next || S.loaded) return;
   previewOff();
@@ -1216,7 +1225,7 @@ function previewOn(card) {
     row.insertAdjacentHTML("afterbegin", '<div class="pick-art ghost" aria-hidden="true"></div>');
     row.insertAdjacentHTML("beforeend", `<div class="pick-info ghost" aria-hidden="true"><div class="slot">${esc(at)} · preview</div><div class="cname">${esc(name)}</div></div>`);
   }
-  const acting = RES.acting || side, win = r.evidence.win_after;
+  const acting = RES.acting || side, win = winAfter(r);
   const p = acting === "B" ? win : 1 - win;
   $("#winbar").style.setProperty("--was", `${(LAST_P * 100).toFixed(2)}%`);
   $("#meter").classList.add("preview");
@@ -1263,7 +1272,7 @@ function comparePicks(picks) {
       ["Role record · " + GAMES(), p => p.evidence.record || "—"],
       ["Lane matchup", p => p.evidence.lane ? `${p.evidence.lane.record} vs ${p.evidence.lane.opp}` : "No matchup record"],
       ["Team fit", p => p.fit_notes?.join(" · ") || "No specific advantage"],
-      ["Modeled win chance change", p => signed(p.components.win) + " pts"],
+      ["Modeled win chance change", p => signed(winGain(p)) + " pts"],
     ];
     $("#compareEvidence").innerHTML = `<thead><tr><th scope="col">Draft evidence</th>${pair.map(p =>
       `<th scope="col">${img(champImg(p.champ), "")}${esc(p.champ)}</th>`).join("")}</tr></thead><tbody>${rows.map(([label, value]) =>
@@ -1318,7 +1327,7 @@ function renderRecs() {
     const canBan = S.solo && S.blueBans.length + S.redBans.length < 10 && !following();
     const hv = following() && RES.solo_turn === "me" ? CL.myHover : null;
     box.innerHTML = (RES.recs || []).map((r, i) => {
-      const d = r.components.win;
+      const d = winGain(r);
       const pro = proTop.has(r.champ) ? `<span class="pro" title="Also one of the 3 picks pro teams most often make here">PROS</span>` : "";
       const hov = r.champ === hv ? `<span class="hov" title="You're hovering this champion in the client">HOVER</span>` : "";
       const ban = canBan ? `<button class="mini ban-it" data-ban="${esc(r.champ)}" title="${esc(r.champ)} is banned in your game: take it out of the suggestions">⊘</button>` : "";
@@ -1329,9 +1338,13 @@ function renderRecs() {
         <div class="rscore">${r.rating.toFixed(1)} <span class="rdelta ${d >= 0 ? "pos" : "neg"}">${signed(d)}% win</span></div></div></div>`;
     }).join("");
   }
+  PREVIEW.still = { x: PTR.x, y: PTR.y };   // where the mouse is as these cards are drawn
   box.querySelectorAll(".rec").forEach((el) => {
     el.onclick = () => lock(el.dataset.name, el.dataset.role || null, true);
-    el.onpointerenter = (e) => { if (e.pointerType === "mouse") previewOn(el); };   // (try it first: see previewOn)
+    el.onpointermove = (e) => {   // try it first (see previewOn), once the mouse has moved since the cards were drawn
+      if (e.pointerType !== "mouse" || PREVIEW.el === el || (e.clientX === PREVIEW.still.x && e.clientY === PREVIEW.still.y)) return;
+      previewOn(el);
+    };
     el.onpointerleave = () => { if (PREVIEW.el === el) previewOff(); };
   });
   box.querySelectorAll(".ban-it").forEach((b) => { b.onclick = (e) => { e.stopPropagation(); markBanned(b.dataset.ban); }; });
@@ -1437,7 +1450,7 @@ function recordWin(rec) {
 function reasonsHTML(rec) {
   const ev = rec.evidence, k = rec.components, out = [];
   const drv = Object.entries(ev.drivers || {}).filter(([, v]) => Math.abs(v) >= 0.1).sort((a, b) => b[1] - a[1]).slice(0, 3);
-  out.push(["Win model", `${pct1(ev.win_before)} → <b>${pct1(ev.win_after)}</b> <span class="delta ${k.win >= 0 ? "pos" : "neg"}">(${signed(k.win)} pts)</span>
+  out.push(["Win model", `${pct1(winBefore(rec))} → <b>${pct1(winAfter(rec))}</b> <span class="delta ${winGain(rec) >= 0 ? "pos" : "neg"}">(${signed(winGain(rec))} pts)</span>
     ${drv.length ? `<div class="muted">${drv.map(([n, v]) => `${DRIVER_LABEL[n]} ${signed(v)}`).join(" · ")}</div>` : ""}`]);
   const recent = ev.recent_n ? `${ev.recent_record} recently` : "no recent games";
   out.push(["Meta", `${pct(ev.presence)} presence (${pct(ev.pick)} pick, ${pct(ev.ban)} ban) · ${recent} · ${ev.record} overall`]);
@@ -1475,7 +1488,7 @@ function whyHTML() {
   const needs = RES.plan?.needs || [];
   const likelyNow = RES.likely_now || [];
   return `<h2>${RES.perspective === "enemy" ? `${SIDE[RES.acting]}'s best pick` : "Why"} ${esc(best.champ)} <span class="muted">(${ROLE_NAME[best.role]})</span></h2>
-    <div class="big">${pct1(best.evidence.win_after)}</div><div class="muted">${SIDE[RES.acting]} win chance after this pick</div>
+    <div class="big">${pct1(winAfter(best))}</div><div class="muted">${SIDE[RES.acting]} win chance after this pick</div>
     ${reasonsHTML(best)}
     ${likelyNow.length ? `<h3>${soloMode() ? `${esc(rankName())} players here usually pick` : "Pros in this spot usually pick"}</h3>${likelyNow.map(([c, r, p]) => chip(c, `${ROLE_NAME[r]} ${pct(p)}`)).join("")}` : ""}
     ${then.length ? `<h3>To finish the comp${needs.length ? ` (needs ${esc(needs.join(", "))})` : ""}</h3>${then.map(([r, xs]) => `<div>${ROLE_NAME[r]}: ${xs.map((x) => chip(x.champ)).join("")}</div>`).join("")}` : ""}
