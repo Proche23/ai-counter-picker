@@ -1116,6 +1116,43 @@ function renderWinbar() {
     : RES.model_key === "players" ? "Includes your players' pro records on each champion" : "Draft only: pick both teams for the full model";
 }
 
+function comparePicks(picks) {
+  const panel = $("#pickCompare");
+  panel.hidden = picks.length < 2;
+  if (panel.hidden) return;
+  const first = $("#compareFirst"), second = $("#compareSecond");
+  const names = picks.map(p => p.champ);
+  const signature = JSON.stringify(names);
+  if (panel.dataset.choices !== signature) {
+    for (const select of [first, second]) {
+      const chosen = select.value;
+      select.replaceChildren(...names.map(c => new Option(c, c)));
+      select.value = names.includes(chosen) ? chosen : names[select === first ? 0 : 1];
+    }
+    if (first.value === second.value) second.value = names.find(c => c !== first.value);
+    panel.dataset.choices = signature;
+  }
+  function draw() {
+    if (!panel.open) return;
+    const pair = [first, second].map(s => picks.find(p => p.champ === s.value));
+    const rows = [
+      ["Role record · " + GAMES(), p => p.evidence.record || "—"],
+      ["Lane matchup", p => p.evidence.lane ? `${p.evidence.lane.record} vs ${p.evidence.lane.opp}` : "No matchup record"],
+      ["Team fit", p => p.fit_notes?.join(" · ") || "No specific advantage"],
+      ["Modeled win chance change", p => signed(p.components.win) + " pts"],
+    ];
+    $("#compareEvidence").innerHTML = `<thead><tr><th scope="col">Draft evidence</th>${pair.map(p =>
+      `<th scope="col">${img(champImg(p.champ), "")}${esc(p.champ)}</th>`).join("")}</tr></thead><tbody>${rows.map(([label, value]) =>
+      `<tr><th scope="row">${esc(label)}</th>${pair.map(p => `<td>${esc(value(p))}</td>`).join("")}</tr>`).join("")}</tbody>`;
+  }
+  panel.ontoggle = draw;
+  panel.onchange = e => {
+    if (first.value === second.value) (e.target === first ? second : first).value = names.find(c => c !== e.target.value);
+    draw();
+  };
+  draw();
+}
+
 function renderRecs() {
   const box = $("#recs"), title = $("#recsTitle");
   const personal = RES.role_picks;
@@ -1123,6 +1160,7 @@ function renderRecs() {
     personal?.role === S.myRole && personal.picks.length > 0;
   $("#rolePicks").hidden = !showRole;
   if (showRole) {
+    comparePicks(personal.picks);
     $("#rolePicksTitle").textContent = `Top ${personal.picks.length} picks for ${ROLE_NAME[S.myRole]}`;
     $("#rolePicksList").innerHTML = personal.picks.map((r, i) =>
       `<button type="button" class="rec" data-name="${esc(r.champ)}" title="View champion profile">
@@ -1424,7 +1462,7 @@ function liveHTML() {
         <div class="wide"><button id="lvReset">Reset score</button></div>
       </div>
       <div class="live-out"><div class="lv-sum" id="lvSum"></div>
-        <span class="lv-odds" title="How often pro teams in this spot went on to win (LCK and international games). Solo queue teams throw leads far more often, so in your own games a lead is worth less than this.">Pro odds</span>
+        <span class="lv-odds" title="How often pro teams in this spot went on to win (LCK and international games).">Pro odds</span>
         <div class="big" id="lvP"></div><div class="muted" id="lvNote"></div>
         <div class="winbar mini"><div class="wb-blue" id="lvBlue" style="width:50%"></div><div class="wb-red" id="lvRed" style="width:50%"></div></div></div>
       <div><h3>If the game goes like this <span class="lv-odds">Pro odds</span></h3>
@@ -1457,8 +1495,7 @@ function bindLive() {
       <div><span class="lv-side">Red</span> <span style="color:var(--red)">${pct1(1 - p)}</span></div>`;
     const d = p - pre;
     $("#lvNote").textContent = `Win chance at ${m} min${goldOnly ? " from the gold difference" : " from the full score"}. Before the game: Blue ${pct1(pre)}` +
-      (Math.abs(d) >= 0.005 ? `; ${d > 0 ? "Blue" : "Red"} has gained ${pct1(Math.abs(d))} since.` : ".") +
-      (S.solo ? " These are pro odds: solo queue leads get thrown more often, so your real chance sits closer to 50%." : "");
+      (Math.abs(d) >= 0.005 ? `; ${d > 0 ? "Blue" : "Red"} has gained ${pct1(Math.abs(d))} since.` : ".");
     $("#lvBlue").style.width = `${p * 100}%`;
     $("#lvRed").style.width = `${(1 - p) * 100}%`;
   };

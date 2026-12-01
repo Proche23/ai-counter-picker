@@ -579,6 +579,20 @@ button.mini.del:hover { color: #ffd6dc; box-shadow: inset 0 0 0 1px rgba(var(--b
 .recs { display: grid; grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 10px; }
 #rolePicks { order: 8; grid-column: 1 / -1; }
 #rolePicks .rscore { display: block; }
+.pick-compare, .lane-scout { margin-block: .8rem; border-inline-start: 2px solid var(--gold); padding: .65rem .9rem; background: var(--surface); }
+.pick-compare summary { cursor: pointer; color: var(--gold); font-weight: 600; }
+.pick-duel, .lane-scout > div:first-child, #scoutPicks { display: flex; flex-wrap: wrap; gap: .7rem; align-items: center; }
+.pick-duel { margin-block: .8rem; }
+.pick-duel label, .lane-scout label { display: flex; align-items: center; gap: .45rem; }
+#compareEvidence { width: 100%; table-layout: fixed; border-collapse: collapse; }
+#compareEvidence :is(th,td) { padding: .5rem .3rem; border-bottom: 1px solid var(--edge); text-align: start; overflow-wrap: anywhere; }
+#compareEvidence th img, #scoutPicks img { width: 32px; height: 32px; object-fit: cover; vertical-align: middle; margin-inline-end: .45rem; }
+.lane-scout h2 { margin: 0 auto 0 0; }
+#scoutPicks button { display: inline-flex; align-items: center; text-align: start; }
+#scoutPicks small { display: block; }
+@media (prefers-reduced-motion: no-preference) {
+  .pick-compare[open] .pick-duel { animation: rise .2s ease-out; }
+}
 .rec {
   position: relative; display: flex; gap: 10px; align-items: center; padding: 10px; cursor: pointer;
   background: linear-gradient(180deg, var(--surface), var(--surface2)); border: 1px solid var(--edge); border-radius: var(--radius);

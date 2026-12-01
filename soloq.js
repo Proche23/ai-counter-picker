@@ -288,9 +288,23 @@ async function loadRole() {
   $("#detail").textContent = "";
   OPEN = null;
   $("#rows").innerHTML = Array.from({ length: 8 }, () => `<tr class="skel"><td colspan="8"><i></i></td></tr>`).join("");
-  const r = await getJSON(`/api/soloq/role?role=${ROLE}&${qs()}`);
+  const opponent = $("#scoutOpponent").value;
+  $("#scoutScope").textContent = "";
+  $("#scoutPicks").textContent = "Checking ranked games…";
+  const r = await getJSON(`/api/soloq/role?role=${ROLE}&${qs()}&opponent=${encodeURIComponent(opponent)}`).catch(() => ({error: "Couldn’t load ranked games."}));
   if (my !== seq) return;
-  if (r.error) { $("#rows").innerHTML = `<tr><td colspan="8" class="err">${esc(r.error)}</td></tr>`; return; }
+  if (r.error) { $("#scoutPicks").textContent = ""; $("#rows").innerHTML = `<tr><td colspan="8" class="err">${esc(r.error)}</td></tr>`; return; }
+  const opponents = new Set(r.rows.map(row => row.champ));
+  if (opponent) opponents.add(opponent);
+  const select = $("#scoutOpponent");
+  select.replaceChildren(new Option("Any opponent", ""), ...[...opponents].sort().map(c => new Option(c, c)));
+  select.value = opponent;
+  $("#scoutScope").textContent = [RANK_LABEL[RANK] || "All ranks", ROLE_NAME[ROLE], $("#patch").value || "All patches",
+    opponent ? "Ranked by matchup results, weighted toward each champion’s role record when samples are small." : "Ranked by role win rate, adjusted for sample size."].join(" · ");
+  $("#scoutPicks").innerHTML = (r.shortlist || []).map((p, i) =>
+    `<button type="button" data-champ="${esc(p.champ)}">${img(champImg(p.champ))}
+    <span><b>${i + 1}. ${esc(p.champ)}</b><small>${p.wins}W · ${p.games - p.wins}L${opponent ? " vs " + esc(opponent) : " in role"}</small></span></button>`).join("") ||
+    (opponent ? "No pick has 8 role games and 3 games into this opponent in this sample." : "No champion has 8 games in this role yet.");
   ROWS = r.rows || [];
   const sampled = new Set(ROWS.map((row) => row.champ));
   ROWS.push(...Object.keys(META.champ_ids || {}).filter((champ) => !sampled.has(champ))
@@ -449,6 +463,11 @@ async function init() {
   });
   $("#patch").addEventListener("change", () => { OPEN = null; loadRole(); });
   $("#find").addEventListener("input", renderRows);
+  $("#scoutOpponent").onchange = loadRole;
+  $("#scoutPicks").onclick = e => {
+    const button = e.target.closest("button[data-champ]");
+    if (button) openChamp(button.dataset.champ, ROLE);
+  };
   $("#find").addEventListener("keydown", (e) => { if (e.key === "Enter") { const first = $("#rows tr[data-c]"); if (first) openChamp(first.dataset.c, ROLE); } });
   $("#rankSlider").addEventListener("input", (e) => {
     const rank = RANKS[Number(e.target.value)];
