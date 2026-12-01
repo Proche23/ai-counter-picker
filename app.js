@@ -1774,6 +1774,7 @@ function applyClient(st, force = false) {
   if (mode) return;
   if (RES && S.follow && CL.cs) return followDraft(CL.cs, force);
   clearTurn();
+  if (RES && MB.data) updateBuildAdvice();
   if (S.follow && CL.game && followGame(CL.game)) return;
   if (!RES) return;
   renderStart(); renderPhase(); renderTeams(); renderRecs();
@@ -2409,7 +2410,7 @@ function renderPhonePair(full) {
 /* ------------------------------------------------------- your build */
 // under the board: click the champion you're playing and get its pro build for this game
 // (runes, spells, items in buying order, skill order; against your lane opponent once they're picked)
-const MB = { key: "", req: 0 };
+const MB = { key: "", req: 0, data: null, side: null, advice: "" };
 function myBuildPicks() {   // the champions you could be playing: your team's (both teams when you're analysing)
   const sides = S.us ? [S.us] : ["B", "R"];
   return sides.flatMap((side) => (side === "B" ? S.blue : S.red).map((p) => ({ ...p, side })));
@@ -2417,7 +2418,7 @@ function myBuildPicks() {   // the champions you could be playing: your team's (
 function renderMyBuild() {
   const sec = $("#myBuild"), picks = myBuildPicks();
   sec.hidden = !RES || !picks.length;
-  if (sec.hidden) { MB.key = ""; return; }
+  if (sec.hidden) { MB.key = ""; MB.data = null; MB.req++; return; }
   // the champion you clicked; in solo queue your own pick is chosen for you
   const cur = picks.find((p) => p.champ === S.myChamp) || picks.find((p) => p.me) || null;
   const roleOf = (p) => p.role || roleMap(p.side)[p.champ] || "";
@@ -2427,24 +2428,74 @@ function renderMyBuild() {
     b.onclick = () => { S.myChamp = b.dataset.c; saveState(); renderMyBuild(); };
   });
   $("#mbHint").textContent = cur ? "Click another champion to switch" : "Click the champion you're playing";
-  if (!cur) { MB.key = ""; $("#mbBody").innerHTML = ""; return; }
+  if (!cur) { MB.key = ""; MB.data = null; MB.req++; $("#mbBody").innerHTML = ""; return; }
   const other = cur.side === "B" ? "R" : "B", role = roleOf(cur);
   const theirRoles = roleMap(other);
   const vs = Object.keys(theirRoles).find((c) => theirRoles[c] === role) || "";
   const enemies = (other === "B" ? S.blue : S.red).map((p) => p.champ);
-  const key = [cur.champ, role, vs, enemies.join(",")].join("|");
-  if (key === MB.key) return;   // same champion, same lane opponent, same enemy team: keep what's shown
+  const key = [S.mode, S.rank, cur.side, cur.champ, role, vs, enemies.join(",")].join("|");
+  if (key === MB.key) return updateBuildAdvice();
   MB.key = key;
+  MB.data = null;
+  MB.side = cur.side;
+  $("#mbBody").textContent = "";
   const req = ++MB.req;
   $("#mbBody").classList.add("loading");
   const q = new URLSearchParams({ name: cur.champ, role, vs, enemies: enemies.join(","), ...(soloMode() ? { mode: "solo", rank: S.rank } : {}) });
   fetch(`/api/my-build?${q}`).then((r) => r.json()).then((d) => {
     if (req !== MB.req) return;   // a newer click or pick came in meanwhile
-    $("#mbBody").innerHTML = myBuildHTML(d);
+    MB.data = d;
+    MB.advice = "";
+    $("#mbBody").innerHTML = '<div id="mbAdvice"></div>' + myBuildHTML(d);
+    updateBuildAdvice();
   }).catch(() => {
     if (req === MB.req) { MB.key = ""; $("#mbBody").innerHTML = `<p class="muted">Couldn't load the build. Is serve.py running?</p>`; }
   }).finally(() => { if (req === MB.req) $("#mbBody").classList.remove("loading"); });
 }
+function liveBuy(d, player, players) {
+  const owned = new Set(player.items || []);
+  const has = n => owned.has(String(META.items[n]));
+  const threats = players.filter(p => p.side !== player.side).map(p => {
+    const lane = players.find(a => a.side === player.side && a.role && a.role === p.role);
+    const levels = lane ? (p.level || 0) - (lane.level || 0) : 0;
+    return { p, levels, lead: p.k - p.d + Math.max(0, levels) };
+  }).filter(t => (t.p.k >= 3 && t.p.k - t.p.d >= 2) || t.levels >= 2)
+    .sort((a, b) => b.lead - a.lead || b.p.k - a.p.k);
+  for (const {p, levels} of threats) {
+    const type = d.damage_types?.[p.champ];
+    const options = d.defenses?.[type] || [];
+    const component = type === "AP" ? "Null-Magic Mantle" : "Cloth Armor";
+    if (options.some(n => n !== component && has(n))) continue;
+    const item = options.find(n => !has(n));
+    if (item) {
+      const stat = type === "AP" ? "magic resistance" : "armor";
+      return {item, why: `${p.champ} is ${p.k}/${p.d}/${p.a}${levels >= 2 ? ` and ${levels} levels ahead of their lane opponent` : ""}. This adds ${stat} against their usual ${type === "AP" ? "magic" : "physical"} damage.`};
+    }
+  }
+  const alt = d.build?.alt_build;
+  const route = alt && alt.keystone === player.runes?.[0] ? alt.items : d.buy_path || [];
+  const next = route.find(n => META.items[n] && !has(n));
+  return next ? {item: next, why: "Next unowned item in the sampled build order for this champion and role."} : null;
+}
+
+function updateBuildAdvice() {
+  const d = MB.data, box = $("#mbAdvice");
+  if (!d || !box) return;
+  const game = S.follow && CL.game;
+  const player = game?.players?.find(p => p.champ === d.champ && p.side === MB.side);
+  let html = "";
+  if (player) {
+    const buy = liveBuy(d, player, game.players);
+    if (buy) html += `<h3>Next shop target</h3><div class="buyrow">${itemTile(buy.item)}<p>${esc(buy.why)}</p></div>`;
+    html += `<h3>Runes equipped</h3><p>${player.runes?.length ? player.runes.map(esc).join(" · ") : "Waiting for rune details from League."}</p>`;
+  } else if (!game && d.draft_rune) {
+    html = `<h3>Draft keystone</h3><div class="rune key">${img(runeImg(d.draft_rune.name), "")}${esc(d.draft_rune.name)}</div><p>${esc(d.draft_rune.why)}</p>`;
+  }
+  const reference = $("#mbRuneReference");
+  if (reference) reference.hidden = !!player;
+  if (MB.advice !== html) { box.innerHTML = html; MB.advice = html; }
+}
+
 function myBuildHTML(d) {
   if (d.error || !d.build) return `<p class="muted">${esc(d.error || `No ${GAMES()} for this champion in this role yet.`)}</p>`;
   const bd = d.build;
@@ -2460,7 +2511,10 @@ function myBuildHTML(d) {
     h += `<p class="mb-enemy"><b>Enemy team${en.n < 5 ? ` (${en.n} of 5 picked)` : ""}:</b> ${bits.join(" · ")}</p>`;
     if (d.fits?.length) h += `<p class="mb-fit">Good buys this game: ${d.fits.map((f) => `<b>${esc(f.item)}</b> (they have ${esc(f.why)})`).join(", ")}</p>`;
   }
-  h += `<div class="mb-grid"><div><h3>Runes</h3>${runesHTML(bd)}${spellsHTML(bd)}</div><div>${itemsHTML(bd)}${skillsHTML(bd.skills)}</div></div>`;
+  const matchup = bd.vs_runes;
+  const page = matchup?.page ? runesHTML({page: matchup.page}) +
+    `<p class="muted">This full page appeared in ${matchup.page_games} of ${matchup.n} sampled games against ${esc(matchup.opp)}.</p>` : runesHTML(bd);
+  h += `<div class="mb-grid"><div><div id="mbRuneReference"><h3>${matchup?.page ? "Matchup rune page" : "Reference rune page"}</h3>${page}</div>${spellsHTML(bd)}</div><div>${itemsHTML(bd)}${skillsHTML(bd.skills)}</div></div>`;
   return h;
 }
 
