@@ -144,7 +144,7 @@
     if (meta) meta.content = t.c.bg0;
     current = t.id;
     resetArt();
-    if (document.querySelector(".th-modal.open")) regionGuide(t);
+    ambient.theme(t.id);
     document.querySelectorAll("[data-theme-btn]").forEach(paintButton);
     document.querySelectorAll(".th-tile").forEach((el) => el.classList.toggle("on", el.dataset.theme === t.id));
   }
@@ -213,7 +213,7 @@
   function scheduleArt(ms = ART_EVERY_MS) {
     clearTimeout(artTimer);
     const t = BY_ID[current];
-    if (navigator.connection?.saveData || document.hidden || !t || t.arts.length < 2) return;
+    if (navigator.connection?.saveData || document.hidden || root.classList.contains("in-game") || !t || t.arts.length < 2) return;
     artTimer = setTimeout(nextArt, ms);
   }
   function resetArt() {   // a theme was (re)applied: its own first picture (the page's), then its champions again
@@ -254,8 +254,6 @@
       } else {   // the layer: the same
         layer.style.backgroundImage = `url("${src}")`;
         layer.style.backgroundPosition = artPos(t, id);
-        root.style.setProperty("--panel-next-art", layer.style.backgroundImage);
-        root.style.setProperty("--panel-next-pos", artPos(t, id));
         root.classList.add("art-out");
         root.classList.remove("art-back");
         layer.classList.add("on");
@@ -267,6 +265,280 @@
     scheduleArt();   // none of the others would load just now: try again later
   }
   document.addEventListener("visibilitychange", () => (document.hidden ? clearTimeout(artTimer) : scheduleArt()));
+
+  // ----------------------------------------------------------- effects: Full, Calm, or as Windows says
+  // Windows' "Animation effects" switch reaches every page as prefers-reduced-motion. The site follows it
+  // until you choose in the theme picker: Full plays every animation (the lock-in, the win meter, the
+  // draft-complete reveal, the region particles), Calm keeps the page still and only fades. The choice is
+  // html.fx-full / html.fx-calm (set here, in <head>, before anything is drawn) and stays on this device.
+  const FX_KEY = "acp-fx", PARTS_KEY = "acp-particles", HINT_KEY = "acp-fx-hint";
+  const osCalm = matchMedia("(prefers-reduced-motion: reduce)");
+  const readLS = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const writeLS = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
+  let fxPref = readLS(FX_KEY);
+  if (!["full", "calm", "auto"].includes(fxPref)) fxPref = "auto";
+  let partsOn = readLS(PARTS_KEY) !== "off";
+  const fxMode = () => (fxPref === "auto" ? (osCalm.matches ? "calm" : "full") : fxPref);
+  function applyFx() {
+    const calm = fxMode() === "calm";
+    root.classList.toggle("fx-calm", calm);
+    root.classList.toggle("fx-full", !calm);
+    ambient.restart();
+    paintFx();
+  }
+  function setFx(mode) { fxPref = mode; writeLS(FX_KEY, mode); writeLS(HINT_KEY, "1"); applyFx(); }
+  function setParticles(on) { partsOn = !!on; writeLS(PARTS_KEY, on ? "on" : "off"); ambient.restart(); paintFx(); }
+  osCalm.addEventListener?.("change", () => { if (fxPref === "auto") applyFx(); });
+  function setInGame(on) {   // (app.js: your game is running) particles and the art turns rest until it ends
+    if (root.classList.contains("in-game") === !!on) return;
+    root.classList.toggle("in-game", !!on);
+    ambient.restart();
+    if (on) clearTimeout(artTimer); else scheduleArt();
+  }
+
+  // ------------------------------------------------------------------------------- region particles
+  // One canvas behind the page (over the champion art and its dark wash, under everything else) with a
+  // light field for the region, in the theme's own colours: Hextech sparks, Noxus embers, Freljord snow,
+  // Ionia petals, Shurima sand, Targon stars, Void motes drawn to the centre... It only runs while the
+  // page is in view: not in another tab, not while your game is on, not with particles switched off; with
+  // Calm effects it holds still. About 20-70 particles (fewer on a small window), about 55 frames a second.
+  const PRESETS = {
+    hextech:     { kind: "glow", n: 46, size: [0.9, 2.4], vx: [-4, 4], vy: [-15, -6], sway: 9, tw: 1, cols: ["energy", "accent", "energy-hi"] },
+    piltover:    { kind: "glow", n: 40, size: [0.9, 2.2], vx: [5, 13], vy: [-10, -4], sway: 5, tw: 1.4, cols: ["accent", "accent-hi", "energy"] },
+    zaun:        { kind: "bubble", n: 30, size: [2, 6], vx: [-3, 3], vy: [-22, -9], sway: 14, tw: 0, cols: ["accent", "energy", "accent-hi"] },
+    noxus:       { kind: "ember", n: 54, size: [0.9, 2.3], vx: [-8, 8], vy: [-36, -16], sway: 18, tw: 1.6, cols: ["energy", "accent", "energy-hi"] },
+    demacia:     { kind: "glow", n: 36, size: [1.1, 2.8], vx: [-3, 3], vy: [3, 9], sway: 8, tw: 0.8, cols: ["accent-hi", "accent", "energy-hi"] },
+    freljord:    { kind: "snow", n: 70, size: [1, 3.2], vx: [-7, 3], vy: [14, 34], sway: 22, tw: 0, cols: ["white", "accent-hi", "energy-hi"] },
+    ionia:       { kind: "petal", n: 24, size: [4, 7], vx: [8, 20], vy: [10, 22], sway: 26, tw: 0, cols: ["accent", "accent-hi", "energy"] },
+    shurima:     { kind: "glow", n: 64, size: [0.7, 1.8], vx: [26, 60], vy: [-3, 3], sway: 6, tw: 1, cols: ["accent", "accent-hi", "energy"] },
+    targon:      { kind: "star", n: 72, size: [0.6, 1.9], vx: [-0.6, 0.6], vy: [-0.6, 0.6], sway: 0, tw: 2.2, cols: ["white", "accent-hi", "energy"] },
+    shadowisles: { kind: "wisp", n: 16, size: [20, 48], vx: [-8, 8], vy: [-6, -2], sway: 20, tw: 0, cols: ["accent", "energy"] },
+    bilgewater:  { kind: "bubble", n: 28, size: [1.5, 4.5], vx: [-4, 4], vy: [-18, -8], sway: 12, tw: 0, cols: ["energy", "accent-hi"] },
+    bandle:      { kind: "glow", n: 44, size: [1.1, 2.8], vx: [-8, 8], vy: [-8, 8], sway: 14, tw: 2, cols: ["accent", "energy", "accent-hi"] },
+    ixtal:       { kind: "leaf", n: 20, size: [4, 7], vx: [-10, 10], vy: [12, 24], sway: 30, tw: 0, cols: ["accent", "energy", "accent-dk"] },
+    void:        { kind: "void", n: 48, size: [0.9, 2.4], vx: [0, 0], vy: [0, 0], sway: 0, tw: 1, cols: ["accent", "energy", "accent-hi"] },
+  };
+  const ambient = (() => {
+    const GLOW = new Set(["glow", "ember", "star", "void"]);   // (these add light: drawn with "lighter")
+    let cv = null, ctx = null, W = 0, H = 0, dpr = 1, raf = 0, last = 0, clock = 0;
+    let preset = PRESETS.hextech, rgbs = [], sprites = [], parts = [], bursts = [], shooting = null;
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    const rgbOf = (c) => {
+      c = (c || "").trim();
+      const h = c.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+      if (h) {
+        const x = h[1].length === 3 ? h[1].replace(/./g, "$&$&") : h[1];
+        return [0, 2, 4].map((i) => parseInt(x.slice(i, i + 2), 16)).join(",");
+      }
+      const m = c.match(/rgba?\(([^)]+)\)/);
+      return m ? m[1].split(",").slice(0, 3).join(",") : "240,230,210";
+    };
+    function sprite(rgb, hard) {   // a soft round light, drawn once per colour and scaled for each particle
+      const c = document.createElement("canvas");
+      c.width = c.height = 64;
+      const g = c.getContext("2d"), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      r.addColorStop(0, `rgba(${rgb},1)`);
+      r.addColorStop(hard ? 0.16 : 0.1, `rgba(${rgb},.85)`);
+      r.addColorStop(hard ? 0.3 : 0.38, `rgba(${rgb},.22)`);
+      r.addColorStop(1, `rgba(${rgb},0)`);
+      g.fillStyle = r;
+      g.fillRect(0, 0, 64, 64);
+      return c;
+    }
+    function colours() {
+      const cs = getComputedStyle(root);
+      rgbs = preset.cols.map((k) => rgbOf(cs.getPropertyValue(`--${k}`)));
+      sprites = rgbs.map((rgb) => sprite(rgb, preset.kind === "ember" || preset.kind === "star"));
+    }
+    function spawn(p, anywhere) {
+      const P = preset;
+      p.s = rnd(P.size[0], P.size[1]);
+      p.vx = rnd(P.vx[0], P.vx[1]);
+      p.vy = rnd(P.vy[0], P.vy[1]);
+      p.c = Math.floor(Math.random() * rgbs.length);
+      p.ph = Math.random() * 6.283;
+      p.f = rnd(0.25, 0.7);
+      p.a = P.kind === "wisp" ? rnd(0.05, 0.11) : rnd(0.35, 0.9);
+      p.rot = Math.random() * 6.283;
+      p.vr = rnd(-1.2, 1.2);
+      if (P.kind === "void") {   // around the centre, slowly falling in
+        p.r = anywhere ? rnd(40, Math.max(W, H) * 0.62) : rnd(0.5, 0.64) * Math.max(W, H);
+        p.t = Math.random() * 6.283;
+        p.w = rnd(0.05, 0.16) * (Math.random() < 0.5 ? -1 : 1);
+        return p;
+      }
+      if (anywhere) { p.x = rnd(0, W); p.y = rnd(0, H); return p; }
+      // come in from the edge it's moving away from
+      if (Math.abs(p.vx) > Math.abs(p.vy)) { p.x = p.vx > 0 ? -20 : W + 20; p.y = rnd(0, H); }
+      else { p.y = p.vy > 0 ? -20 : H + 20; p.x = rnd(0, W); }
+      return p;
+    }
+    function seed() {
+      const area = (W * H) / (1440 * 900);
+      const n = Math.round(preset.n * Math.min(1.35, Math.max(0.32, area)));
+      parts = Array.from({ length: n }, () => spawn({}, true));
+      shooting = null;
+    }
+    function size() {
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      cv.width = Math.round(W * dpr);
+      cv.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    function drawOne(p, alpha) {
+      const kind = preset.kind;
+      if (GLOW.has(kind) || kind === "snow" || kind === "wisp") {
+        const r = kind === "wisp" ? p.s : kind === "snow" ? p.s * 2.2 : p.s * 4;
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(sprites[p.c], p.x - r, p.y - r, r * 2, r * 2);
+        if (kind === "star" && alpha > 0.82 && p.s > 1.3) {   // a bright star glints
+          ctx.globalAlpha = (alpha - 0.82) * 3;
+          ctx.fillStyle = `rgb(${rgbs[p.c]})`;
+          ctx.fillRect(p.x - p.s * 5, p.y - 0.4, p.s * 10, 0.8);
+          ctx.fillRect(p.x - 0.4, p.y - p.s * 5, 0.8, p.s * 10);
+        }
+        return;
+      }
+      ctx.globalAlpha = alpha;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      if (kind === "bubble") {
+        ctx.strokeStyle = `rgba(${rgbs[p.c]},.9)`;
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(0, 0, p.s, 0, 6.283); ctx.stroke();
+        ctx.fillStyle = `rgba(${rgbs[p.c]},.5)`;
+        ctx.beginPath(); ctx.arc(-p.s * 0.35, -p.s * 0.35, p.s * 0.22, 0, 6.283); ctx.fill();
+      } else if (kind === "petal") {
+        ctx.fillStyle = `rgba(${rgbs[p.c]},.85)`;
+        ctx.scale(1, 0.55 + 0.35 * Math.sin(p.ph + clock * 2));   // (it turns as it falls)
+        ctx.beginPath(); ctx.ellipse(0, 0, p.s, p.s * 0.62, 0, 0, 6.283); ctx.fill();
+      } else if (kind === "leaf") {
+        ctx.scale(1, 0.7 + 0.3 * Math.sin(p.ph + clock * 1.6));
+        ctx.fillStyle = `rgba(${rgbs[p.c]},.8)`;
+        ctx.beginPath();
+        ctx.moveTo(0, -p.s);
+        ctx.quadraticCurveTo(p.s * 0.9, 0, 0, p.s);
+        ctx.quadraticCurveTo(-p.s * 0.9, 0, 0, -p.s);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(0,0,0,.25)";
+        ctx.lineWidth = 0.6;
+        ctx.beginPath(); ctx.moveTo(0, -p.s * 0.8); ctx.lineTo(0, p.s * 0.8); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    function step(dt) {
+      const P = preset, cx = W * 0.5, cy = H * 0.42;
+      for (const p of parts) {
+        if (P.kind === "void") {
+          p.t += p.w * dt * (1 + 90 / Math.max(p.r, 30));
+          p.r -= dt * (10 + 1800 / Math.max(p.r, 30));
+          if (p.r < 26) spawn(p, false);
+          p.x = cx + Math.cos(p.t) * p.r;
+          p.y = cy + Math.sin(p.t) * p.r * 0.62;
+          continue;
+        }
+        p.x += (p.vx + Math.sin(clock * p.f + p.ph) * P.sway) * dt;
+        p.y += p.vy * dt;
+        p.rot += p.vr * dt;
+        if (p.x < -40 || p.x > W + 40 || p.y < -40 || p.y > H + 40) spawn(p, false);
+      }
+      if (P.kind === "star") {   // now and then a shooting star crosses the top of the sky
+        if (!shooting && Math.random() < dt / 7) shooting = { x: rnd(W * 0.1, W * 0.7), y: rnd(10, H * 0.3), vx: rnd(380, 560), vy: rnd(90, 160), life: 0 };
+        if (shooting) { shooting.life += dt; shooting.x += shooting.vx * dt; shooting.y += shooting.vy * dt; if (shooting.life > 0.9) shooting = null; }
+      }
+    }
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+      ctx.globalCompositeOperation = GLOW.has(preset.kind) ? "lighter" : "source-over";
+      for (const p of parts) {
+        const tw = preset.tw ? 0.55 + 0.45 * Math.sin(clock * preset.tw * p.f * 3 + p.ph) : 1;
+        drawOne(p, p.a * tw);
+      }
+      if (shooting) {
+        const g = ctx.createLinearGradient(shooting.x, shooting.y, shooting.x - shooting.vx * 0.18, shooting.y - shooting.vy * 0.18);
+        g.addColorStop(0, `rgba(${rgbs[0]},${0.9 * (1 - shooting.life / 0.9)})`);
+        g.addColorStop(1, `rgba(${rgbs[0]},0)`);
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = g;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(shooting.x, shooting.y); ctx.lineTo(shooting.x - shooting.vx * 0.18, shooting.y - shooting.vy * 0.18); ctx.stroke();
+      }
+      if (bursts.length) {   // the draft-complete burst: light thrown toward the favoured team
+        ctx.globalCompositeOperation = "lighter";
+        for (const b of bursts) {
+          const k = 1 - b.life / b.max;
+          ctx.globalAlpha = Math.max(0, k) * 0.95;
+          const r = b.s * 4 * (0.6 + k * 0.6);
+          ctx.drawImage(b.sp, b.x - r, b.y - r, r * 2, r * 2);
+        }
+      }
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+    }
+    const fieldOn = () => partsOn && !document.hidden && !root.classList.contains("in-game");
+    function frame(now) {
+      raf = 0;
+      if (now - last < 17) { raf = requestAnimationFrame(frame); return; }   // (about 55 frames a second, even on a fast screen)
+      const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
+      last = now;
+      clock += dt;
+      const field = fieldOn() && fxMode() === "full";
+      if (field) step(dt);
+      else if (!bursts.length) { ctx.clearRect(0, 0, W, H); return; }
+      for (const b of bursts) { b.life += dt; b.vy += 120 * dt; b.vx *= 1 - dt * 1.4; b.x += b.vx * dt; b.y += b.vy * dt; }
+      bursts = bursts.filter((b) => b.life < b.max);
+      if (!field) { const keep = parts; parts = []; draw(); parts = keep; } else draw();
+      if (field || bursts.length) raf = requestAnimationFrame(frame);
+    }
+    function restart() {
+      if (!cv) return;
+      cancelAnimationFrame(raf);
+      raf = 0;
+      cv.classList.toggle("off", !partsOn);
+      if (!fieldOn() && !bursts.length) return;   // (hidden, in game or off: nothing runs)
+      if (!fieldOn()) { last = performance.now(); raf = requestAnimationFrame(frame); return; }
+      if (fxMode() === "calm") { draw(); return; }   // Calm: the same field, holding still
+      last = performance.now();
+      raf = requestAnimationFrame(frame);
+    }
+    function theme(id) {
+      preset = PRESETS[id] || PRESETS.hextech;
+      if (!cv) return;
+      colours();
+      seed();
+      restart();
+    }
+    function start() {
+      if (cv || !document.body) return;
+      cv = document.createElement("canvas");
+      cv.className = "fx-canvas";
+      cv.setAttribute("aria-hidden", "true");
+      document.body.append(cv);
+      ctx = cv.getContext("2d");
+      size();
+      theme(current);
+      let t = 0;
+      window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => { size(); seed(); restart(); }, 150); });
+      document.addEventListener("visibilitychange", restart);
+    }
+    function burst(x, y, o = {}) {   // light thrown from (x, y): o.dir -1 left / 1 right / 0 all round, o.rgb, o.n
+      if (!cv || !partsOn || fxMode() !== "full" || document.hidden) return;
+      const sp = sprite(o.rgb || rgbs[0] || "240,230,210", true);
+      for (let i = 0; i < (o.n || 46); i++) {
+        const ang = o.dir ? (o.dir > 0 ? 0 : Math.PI) + rnd(-0.9, 0.9) : rnd(0, 6.283);
+        const v = rnd(140, 420);
+        bursts.push({ x, y, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v - rnd(40, 160), s: rnd(0.8, 2.2), life: 0, max: rnd(0.7, 1.4), sp });
+      }
+      if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
+    }
+    return { theme, restart, start, burst };
+  })();
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ambient.start); else ambient.start();
+  root.classList.toggle("fx-calm", fxMode() === "calm");
+  root.classList.toggle("fx-full", fxMode() !== "calm");
 
   let saved = null;
   try { saved = localStorage.getItem(KEY); } catch (e) { /* */ }
@@ -280,29 +552,21 @@
     b.title = `Theme: ${t.name}. Choose a region: its colours and art for the whole site`;
   }
   let box = null;
-  function regionGuide(t) {
-    const guide = document.querySelector(".region-guide");
-    if (!guide) return;
-    guide.style.setProperty("--guide-art", 'url("' + SPLASH(t.art) + '")');
-    guide.innerHTML = '<h3>' + crest(t.id) + ' ' + t.name + ' field guide</h3><p>' + t.tag + '</p><label>Scout a champion <select></select></label><p aria-live="polite"></p>';
-    const roster = guide.querySelector("select");
-    const note = guide.lastElementChild;
-    for (const id of t.arts) roster.add(new Option(id.replace(/([a-z])([A-Z])/g, "$1 $2"), id));
-    async function inspect() {
-      const id = roster.value;
-      guide.style.setProperty("--guide-art", 'url("' + SPLASH(id) + '")');
-      note.textContent = "Loading champion tip…";
-      try {
-        const read = async url => { const r = await fetch(url); if (!r.ok) throw Error(); return r.json(); };
-        const versions = await read("https://ddragon.leagueoflegends.com/api/versions.json");
-        const data = await read("https://ddragon.leagueoflegends.com/cdn/" + versions[0] + "/data/en_US/champion/" + id + ".json");
-        if (roster.value !== id) return;
-        const c = data.data[id];
-        note.textContent = c.enemytips?.[0] || c.allytips?.[0] || c.name + " abilities · " + c.spells.map(s => s.name).join(" · ");
-      } catch { if (roster.value === id) note.textContent = "Champion tips are unavailable. Select a champion to retry."; }
-    }
-    roster.addEventListener("change", inspect);
-    inspect();
+  const X_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+  function paintFx() {   // the picker's Effects row, when it's been drawn
+    const fx = document.querySelector(".th-fx");
+    if (!fx) return;
+    fx.querySelectorAll("[data-fx]").forEach((b) => {
+      const on = b.dataset.fx === fxPref;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-checked", String(on));
+    });
+    fx.querySelector("#thParticles").checked = partsOn;
+    fx.querySelector(".th-fx-note").textContent = fxPref === "auto"
+      ? (osCalm.matches ? "Windows has its animation effects off, so the site stays calm: choose Full to see every animation."
+        : "Following Windows: its animation effects are on, so every animation plays.")
+      : fxPref === "full" ? "Every animation plays: the lock-in, the win meter, the draft-complete reveal and the region's particles."
+        : "Calm: nothing moves across the page; changes fade in place.";
   }
   function openPicker() {
     if (!box) {
@@ -311,23 +575,35 @@
       box.setAttribute("role", "dialog");
       box.setAttribute("aria-modal", "true");
       box.setAttribute("aria-label", "Choose a theme");
-      box.innerHTML = `<div class="th-box"><button class="modal-x th-x" title="Close (Esc)">✕</button>
+      box.innerHTML = `<div class="th-box"><button class="modal-x th-x" aria-label="Close" title="Close (Esc)">${X_ICON}</button>
         <h2 class="th-title">Choose your region</h2>
-        <p class="th-lead">Colours, buttons and champion art for the whole site, here, in the draft tracker and on your phone: the region's champions take turns behind the page. The Blue and Red team colours stay the same.</p>
-        <section class="region-guide"></section><div class="th-grid">${THEMES.map((t) => `<button class="th-tile" data-theme="${t.id}" style="--t-a:${t.c.accent};--t-e:${t.c.energy};--t-bg:${t.c.bg0}">
+        <p class="th-lead">Colours, buttons, champion art and particles for the whole site, here, in the draft tracker and on your phone. The Blue and Red team colours stay the same.</p>
+        <div class="th-grid">${THEMES.map((t) => `<button class="th-tile" data-theme="${t.id}" style="--t-a:${t.c.accent};--t-e:${t.c.energy};--t-bg:${t.c.bg0}">
+          <span class="th-art" style="background-image:url('${SPLASH(t.art)}');background-position:${t.pos}"></span>
           <span class="th-crest">${crest(t.id)}</span>
           <span class="th-text"><span class="th-name">${t.name}</span><span class="th-tag">${t.tag}</span></span>
-          <span class="th-check" aria-hidden="true"></span></button>`).join("")}</div></div>`;
+          <span class="th-check" aria-hidden="true"></span></button>`).join("")}</div>
+        <div class="th-fx">
+          <span class="th-fx-label" id="thFxLabel">Effects</span>
+          <div class="seg th-fx-seg" role="radiogroup" aria-labelledby="thFxLabel">
+            <button type="button" role="radio" data-fx="full">Full</button><button type="button" role="radio" data-fx="calm">Calm</button><button type="button" role="radio" data-fx="auto">Match Windows</button>
+          </div>
+          <label class="chk"><input type="checkbox" id="thParticles"> Region particles</label>
+          <p class="th-fx-note" aria-live="polite"></p>
+        </div></div>`;
       document.body.appendChild(box);
       box.addEventListener("click", (e) => {
         const tile = e.target.closest(".th-tile");
         if (tile) return apply(tile.dataset.theme, { fade: true, share: true });
+        const fx = e.target.closest("[data-fx]");
+        if (fx) return setFx(fx.dataset.fx);
         if (e.target === box || e.target.closest(".th-x")) closePicker();
       });
+      box.querySelector("#thParticles").addEventListener("change", (e) => setParticles(e.target.checked));
       document.addEventListener("keydown", (e) => { if (e.key === "Escape" && box.classList.contains("open")) closePicker(); });
     }
     box.querySelectorAll(".th-tile").forEach((el) => el.classList.toggle("on", el.dataset.theme === current));
-    regionGuide(BY_ID[current]);
+    paintFx();
     box.classList.add("open");
     box.querySelector(".th-tile.on")?.focus({ preventScroll: true });
   }
@@ -336,9 +612,21 @@
   function wire() {
     document.querySelectorAll("[data-theme-btn]").forEach((b) => { paintButton(b); b.addEventListener("click", openPicker); });
     fetch("/api/prefs", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((p) => fromServer(p)).catch(() => {});
+    // Windows' animation effects are off and nothing was chosen here yet: say so once, with the way to turn them on
+    if (fxPref === "auto" && osCalm.matches && !readLS(HINT_KEY)) {
+      setTimeout(() => {
+        if (!window.acpToast || readLS(HINT_KEY)) return;
+        writeLS(HINT_KEY, "1");
+        window.acpToast("Windows has its animation effects off, so this site keeps its motion calm.",
+          { action: "Turn effects on", run: () => setFx("full"), ms: 14000 });
+      }, 2500);
+    }
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wire);
   else wire();
 
   window.ACPTheme = { THEMES, apply, fromServer, openPicker, current: () => current, crest, nextArt };
+  // effects for the pages: is everything allowed to move, light thrown from a point, your game running
+  window.ACPFx = { full: () => fxMode() === "full", mode: () => fxPref, set: setFx, particles: setParticles,
+    burst: (x, y, o) => ambient.burst(x, y, o), setInGame };
 })();

@@ -2,30 +2,48 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="web-shim.js?v=fc4a90e237"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#010a13">
 <title>Casual Play · AI Counter Picker</title>
-<link rel="stylesheet" href="style.css?v=506f3de451">
-<style>
-body { background: radial-gradient(ellipse at top right,#273954,transparent 58%),#09121c; }
-main { max-width: 780px; margin: 6vh auto; padding: 20px; }
-h1 { color: var(--white); font: 700 clamp(36px,7vw,68px)/1.05 Georgia,serif; margin: 18px 0; }
-fieldset { display:flex; flex-wrap:wrap; gap:8px; border:0; padding:0; margin:28px 0 16px; }
-legend { margin-bottom:8px; } .mode { padding:8px 13px; background:#172638; border:1px solid #56637a; cursor:pointer; }
-.mode:has(:checked) { border-color:var(--gold); color:var(--gold-hi); } .card { margin:16px 0; }
-#prompt { font: 24px/1.35 Georgia,serif; color:var(--white); margin:14px 0 22px; }
-</style>
-<script defer src="casual-lobby.js?v=506f3de451"></script>
-<script defer src="casual.js?v=506f3de451"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=fc4a90e237">
+<script src="theme.js?v=fc4a90e237"></script>
 </head>
-<body><main><a href="./">← Draft board</a><h1>Casual Play</h1>
-<p>Choose your mode for champion picks, partner ideas and party challenges.</p>
-<fieldset><legend>Game mode</legend>
-<label class="mode"><input type="radio" name="mode" value="ARAM" checked> ARAM</label>
-<label class="mode"><input type="radio" name="mode" value="Mayhem"> ARAM Mayhem</label>
-<label class="mode"><input type="radio" name="mode" value="Arena"> Arena</label>
-<label class="mode"><input type="radio" name="mode" value="URF"> URF</label>
-<label class="mode"><input type="radio" name="mode" value="Other"> Other casual modes</label></fieldset>
-<section class="card" id="scout"><h2 id="scoutTitle">Quick picks</h2><p id="pickNote"></p><label id="championPicker">Choose your champion <select id="champion"></select></label><div id="advice" aria-live="polite"></div></section>
-<section class="card"><h2 id="heading">ARAM challenge</h2><p id="prompt" aria-live="polite"></p>
-<button id="roll">Roll another</button> <button id="done">Mark complete</button><p id="score" aria-live="polite"></p></section>
-</main></body></html>
+<body>
+<header class="top">
+  <a class="brand" href="./" title="AI Counter Picker: the draft board"><span class="logo" aria-hidden="true"></span><span>AI&nbsp;COUNTER&nbsp;PICKER</span></a>
+  <nav class="pages" aria-label="Pages"><a href="./" title="The draft board: what to pick and ban, from pro games"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5"/><rect x="9" y="2" width="5" height="5"/><rect x="2" y="9" width="5" height="5"/><rect x="9" y="9" width="5" height="5"/></svg><span>Draft</span></a><a href="./#stats" title="My Stats: your recent games next to the average pro in your role, every stat (no key needed while League is open)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5h11"/><path d="M4.5 11V8M8 11V4.5M11.5 11V6.5"/></svg><span>My Stats</span></a><a href="soloq.html" title="Solo Queue: every champion in every role at your rank, from ranked games (kept apart from the pro data)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 7.5 8 4l4.5 3.5"/><path d="M3.5 12 8 8.5l4.5 3.5"/></svg><span>Solo Queue</span></a><a href="casual.html" aria-current="page" title="Casual Play: ARAM, Arena and the rotating modes: picks, partners and party challenges"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5.6 5.6h.01M10.4 10.4h.01M8 8h.01"/></svg><span>Casual</span></a><a href="lab.html" title="How the AI tests itself on every pro game"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2h4M6.6 2v4.2L3 12.6c-.5.9.1 1.9 1.1 1.9h7.8c1 0 1.6-1 1.1-1.9L9.4 6.2V2"/><path d="M4.6 10h6.8"/></svg><span>Lab</span></a></nav>
+  <div class="actions"><button data-theme-btn title="Theme: colours and art for the whole site">Theme</button></div>
+</header>
+<main class="casual">
+  <section class="card casual-hero" aria-labelledby="casualTitle">
+    <h1 id="casualTitle">Casual Play</h1>
+    <p>Choose your mode for champion picks, partner ideas and party challenges.</p>
+    <fieldset class="casual-modes"><legend>Game mode</legend>
+      <label><input type="radio" name="mode" value="ARAM" checked> ARAM</label>
+      <label><input type="radio" name="mode" value="Mayhem"> ARAM Mayhem</label>
+      <label><input type="radio" name="mode" value="Arena"> Arena</label>
+      <label><input type="radio" name="mode" value="URF"> URF</label>
+      <label><input type="radio" name="mode" value="Other"> Other casual modes</label>
+    </fieldset>
+  </section>
+  <section class="card" id="scout">
+    <h2 id="scoutTitle">Quick picks</h2>
+    <p id="pickNote" class="muted"></p>
+    <label id="championPicker">Choose your champion <select id="champion"></select></label>
+    <div id="advice" aria-live="polite"></div>
+  </section>
+  <section class="card">
+    <h2 id="heading">ARAM challenge</h2>
+    <p id="prompt" aria-live="polite"></p>
+    <div class="challenge-row"><button id="roll" type="button">Roll another</button><button id="done" type="button" class="gold">Mark complete</button><p id="score" aria-live="polite"></p></div>
+  </section>
+</main>
+<script src="fx.js?v=fc4a90e237"></script>
+<script src="casual-lobby.js?v=fc4a90e237"></script>
+<script src="casual.js?v=fc4a90e237"></script>
+</body>
+</html>

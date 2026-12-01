@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script src="web-shim.js?v=506f3de451"></script>
+<script src="web-shim.js?v=fc4a90e237"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#010a13">
 <title>AI Counter Picker</title>
@@ -10,8 +10,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=506f3de451">
-<script src="theme.js?v=506f3de451"></script>
+<link rel="stylesheet" href="style.css?v=fc4a90e237">
+<script src="theme.js?v=fc4a90e237"></script>
 </head>
 <body>
 <!-- the two tabs: the draft board (pro games), and My Stats (your own games next to the pros) -->
@@ -24,16 +24,16 @@
 </nav>
 <header class="top">
   <a class="brand" href="./" title="AI Counter Picker: the draft board"><span class="logo" aria-hidden="true"></span><span>AI&nbsp;COUNTER&nbsp;PICKER</span></a>
-  <nav class="pages" aria-label="Pages"><a href="./" aria-current="page" title="The draft board: what to pick and ban, from pro games"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5"/><rect x="9" y="2" width="5" height="5"/><rect x="2" y="9" width="5" height="5"/><rect x="9" y="9" width="5" height="5"/></svg><span>Draft</span></a><a href="./#stats" title="My Stats: your recent games next to the average pro in your role, every stat (no key needed while League is open)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5h11"/><path d="M4.5 11V8M8 11V4.5M11.5 11V6.5"/></svg><span>My Stats</span></a><a href="lab.html" title="How the AI tests itself on every pro game"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2h4M6.6 2v4.2L3 12.6c-.5.9.1 1.9 1.1 1.9h7.8c1 0 1.6-1 1.1-1.9L9.4 6.2V2"/><path d="M4.6 10h6.8"/></svg><span>Lab</span></a><a href="soloq.html" title="Solo Queue rank stats"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 12V9m5 3V6m5 6V3"/></svg><span>Solo Queue</span></a><a href="casual.html" title="Casual Play">Casual</a></nav>
+  <nav class="pages" aria-label="Pages"><a href="./" aria-current="page" title="The draft board: what to pick and ban, from pro games"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5"/><rect x="9" y="2" width="5" height="5"/><rect x="2" y="9" width="5" height="5"/><rect x="9" y="9" width="5" height="5"/></svg><span>Draft</span></a><a href="./#stats" title="My Stats: your recent games next to the average pro in your role, every stat (no key needed while League is open)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5h11"/><path d="M4.5 11V8M8 11V4.5M11.5 11V6.5"/></svg><span>My Stats</span></a><a href="soloq.html" title="Solo Queue: every champion in every role at your rank, from ranked games (kept apart from the pro data)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 7.5 8 4l4.5 3.5"/><path d="M3.5 12 8 8.5l4.5 3.5"/></svg><span>Solo Queue</span></a><a href="casual.html" title="Casual Play: ARAM, Arena and the rotating modes: picks, partners and party challenges"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5.6 5.6h.01M10.4 10.4h.01M8 8h.01"/></svg><span>Casual</span></a><a href="lab.html" title="How the AI tests itself on every pro game"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2h4M6.6 2v4.2L3 12.6c-.5.9.1 1.9 1.1 1.9h7.8c1 0 1.6-1 1.1-1.9L9.4 6.2V2"/><path d="M4.6 10h6.8"/></svg><span>Lab</span></a></nav>
   <div class="actions">
     <button id="leagueBtn" data-state="none" title="Your League client: is the board connected to it? Click for details"><span class="lg-gem" aria-hidden="true"></span><span class="lg-txt">League</span></button>
-    <button id="trackerBtn" title="Draft tracker: a small window that sits on top of the League client in champ select and shows every player's hover, the timer and the best picks, live"><span class="tk-gem" aria-hidden="true"></span>Tracker</button>
-    <button id="phoneBtn" title="Watch this board on your phone (same Wi-Fi): scan a code once and it follows every pick there too"><span class="ph-gem" aria-hidden="true"></span>Phone</button>
+    <button id="trackerBtn" aria-label="Tracker" title="Draft tracker: a small window that sits on top of the League client in champ select and shows every player's hover, the timer and the best picks, live"><span class="tk-gem" aria-hidden="true"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="10" rx="1"/><rect x="8" y="7" width="5" height="4"/></svg><span class="ut-label">Tracker</span></button>
+    <button id="phoneBtn" aria-label="Phone" title="Watch this board on your phone (same Wi-Fi): scan a code once and it follows every pick there too"><span class="ph-gem" aria-hidden="true"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="4.5" y="1.5" width="7" height="13" rx="1.5"/><path d="M7 12.2h2"/></svg><span class="ut-label">Phone</span></button>
     <button data-theme-btn title="Theme">Theme</button>
     <span class="sep" aria-hidden="true"></span>
-    <button id="undoBtn" title="Undo last step (Backspace in an empty box)">↶ Undo</button>
-    <button id="resetBtn" title="Clear the board for the next game: every pick and ban (your settings stay; Undo brings the draft back)">✕ Clear draft</button>
-    <button id="nextGameBtn" class="gold pro-only" title="Lock all 10 picks for Fearless and start the next game of the series">Next game ▸</button>
+    <button id="undoBtn" aria-label="Undo" title="Undo last step (Backspace in an empty box)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3 2.5 6l3 3"/><path d="M2.5 6h7a4 4 0 0 1 0 8H7"/></svg><span class="ut-label">Undo</span></button>
+    <button id="resetBtn" title="Clear the board for the next game: every pick and ban (your settings stay; Undo brings the draft back)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>Clear<span class="ut-label">&nbsp;draft</span></button>
+    <button id="nextGameBtn" class="gold pro-only" title="Lock all 10 picks for Fearless and start the next game of the series">Next game<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
   </div>
 </header>
 
@@ -110,11 +110,14 @@
     <div class="phase-wrap">
       <div class="phase" id="phase"><span class="phase-step">Loading…</span></div>
       <div class="clock" id="clock" hidden><i></i></div>
+      <div class="reveal-fx" id="revealFx" aria-hidden="true"></div>
     </div>
-    <div class="winbar" id="winbar" title="Win model: P(win) for each side from pro head-to-head and synergy records">
-      <div class="wb-blue" id="wbBlue" style="width:50%"></div><div class="wb-red" id="wbRed" style="width:50%"></div>
-      <span class="wb-label" id="wbLabel">50% · 50%</span>
+    <div class="meter" id="meter" title="Win model: each side's chance to win, from pro head-to-head and synergy records">
+      <span class="m-num blue" id="mBlue">50.0<small>%</small></span>
+      <div class="winbar" id="winbar"><div class="wb-blue" id="wbBlue" style="width:50%"></div><div class="wb-red" id="wbRed" style="width:50%"></div><i class="wb-seam" aria-hidden="true"></i></div>
+      <span class="m-num red" id="mRed">50.0<small>%</small></span>
     </div>
+    <div class="wb-label" id="wbLabel"></div>
     <div class="wb-note" id="wbNote"></div>
     <div class="search">
       <input id="champInput" autocomplete="off" spellcheck="false" placeholder="Search a champion: a few letters, then Enter">
@@ -158,7 +161,7 @@
 
 <div class="toast" id="toast"></div>
 <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-  <div class="modal-box"><button class="modal-x" id="modalClose" title="Close (Esc)">✕</button><div id="modalBody"></div></div>
+  <div class="modal-box"><button class="modal-x" id="modalClose" aria-label="Close" title="Close (Esc)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button><div id="modalBody"></div></div>
 </div>
 
 <section class="analysis" id="analysis">
@@ -173,10 +176,10 @@
   <span id="modelBadge"></span>
   <span>Pro match data: <a href="https://lol.fandom.com" target="_blank" rel="noopener">Leaguepedia</a> (CC BY-SA 3.0) · Game data &amp; icons: Riot Data Dragon · Not endorsed by Riot Games.</span>
 <span class="legal">AI Counter Picker isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. Pro match data from Leaguepedia (CC BY-SA 3.0).</span></footer>
-<script src="fx.js?v=506f3de451"></script>
-<script src="matchups.js?v=506f3de451"></script>
-<script src="mystats.js?v=506f3de451"></script>
-<script src="casual-lobby.js?v=506f3de451"></script>
-<script src="app.js?v=506f3de451"></script>
+<script src="fx.js?v=fc4a90e237"></script>
+<script src="matchups.js?v=fc4a90e237"></script>
+<script src="mystats.js?v=fc4a90e237"></script>
+<script src="casual-lobby.js?v=fc4a90e237"></script>
+<script src="app.js?v=fc4a90e237"></script>
 </body>
 </html>

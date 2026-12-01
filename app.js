@@ -107,7 +107,14 @@ const pct = (x) => (x == null ? "-" : `${Math.round(x * 100)}%`);
 const pct1 = (x) => (x == null ? "-" : `${(x * 100).toFixed(1)}%`);
 const signed = (x, d = 1) => `${x >= 0 ? "+" : ""}${x.toFixed(d)}`;
 const champImg = (n) => (BY_NAME[n] ? `https://ddragon.leagueoflegends.com/cdn/${VER}/img/champion/${BY_NAME[n].id}.png` : "");
-const splashImg = (n) => (BY_NAME[n] ? `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${BY_NAME[n].id}_0.jpg` : "");
+// Riot's "centred" splash: the champion in the middle of the frame, which crops well into a pick's banner
+const centerImg = (n) => (BY_NAME[n] ? `https://ddragon.leagueoflegends.com/cdn/img/champion/centered/${BY_NAME[n].id}_0.jpg` : "");
+// the few icons drawn in code (one stroke style with the header's, never text characters)
+const ICON = {
+  swap: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5.5h9.5M10 3l2.5 2.5L10 8"/><path d="M13 10.5H3.5M6 8l-2.5 2.5L6 13"/></svg>',
+  x: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+  pen: '<svg class="i-pen" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l1-3.5 6.5-6.5 2.5 2.5-6.5 6.5Z"/></svg>',
+};
 const itemImg = (n) => (META.items[n] ? `https://ddragon.leagueoflegends.com/cdn/${VER}/img/item/${META.items[n]}.png` : "");
 const runeImg = (n) => (META.runes[n] ? `https://ddragon.leagueoflegends.com/cdn/img/${META.runes[n]}` : "");
 const spellImg = (n) => (META.spells[n] ? `https://ddragon.leagueoflegends.com/cdn/${VER}/img/spell/${META.spells[n]}` : "");
@@ -1046,28 +1053,29 @@ function renderTeams(instant = false) {   // instant: draw a just-typed champion
         const role = p.role || roles[p.champ];
         const swapping = SWAP && SWAP.side === side && SWAP.idx === idx;
         const fx = born(`${side}${i}${p.champ}`, present);
-        ph += `<div class="pick filled${fx.cls} ${swapping ? "swapping" : ""}" style="${fx.css}--splash:url('${splashImg(p.champ)}')">
+        // a banner: the champion's art under a fade from the team's side (a new one wipes in, see style.css)
+        ph += `<div class="pick filled${fx.cls} ${swapping ? "swapping" : ""}" style="${fx.css}--splash:url('${centerImg(p.champ)}')">
+          <div class="pick-art" aria-hidden="true"></div>
           <div class="pick-tools">
-            <button class="mini" data-act="swap" data-side="${side}" data-idx="${idx}" title="Swap ${esc(p.champ)}: type another champion for this slot to see the new odds">⇄</button>
-            <button class="mini del" data-act="del" data-side="${side}" data-idx="${idx}" title="Remove ${esc(p.champ)} from the draft">✕</button>
+            <button class="mini" data-act="swap" data-side="${side}" data-idx="${idx}" aria-label="Swap ${esc(p.champ)}" title="Swap ${esc(p.champ)}: type another champion for this slot to see the new odds">${ICON.swap}</button>
+            <button class="mini del" data-act="del" data-side="${side}" data-idx="${idx}" aria-label="Remove ${esc(p.champ)}" title="Remove ${esc(p.champ)} from the draft">${ICON.x}</button>
           </div>
-          <div class="portrait" style="background-image:url('${champImg(p.champ)}')"></div>
-          <div><div class="slot">${side}${i + 1}${p.me ? " · you" : ""}</div><div class="cname">${esc(p.champ)}</div>
-          <span class="role" data-side="${side}" data-idx="${idx}" title="Click to change role">${ROLE_NAME[role] || (instant ? "…" : "?")}${p.manual ? " ✎" : ""}</span></div></div>`;
+          <div class="pick-info"><div class="slot">${side}${i + 1}${p.me ? " · you" : ""}</div><div class="cname">${esc(p.champ)}</div>
+          <span class="role" data-side="${side}" data-idx="${idx}" title="${p.manual ? "Role set by you: click to change it" : "Click to change role"}">${ROLE_NAME[role] || (instant ? "…" : "?")}${p.manual ? ICON.pen : ""}</span></div></div>`;
       } else if (hov && BY_NAME[hov]) {   // a teammate hovering (or planning) a champion, or you
         const mine = S.slot && String(i + 1) === String(S.slot) && side === S.us;
-        ph += `<div class="pick hovering ${cur ? "current" : ""}" title="${mine ? "You're" : "Your teammate is"} hovering ${esc(hov)} in the client">
-          <div class="portrait" style="background-image:url('${champImg(hov)}')"></div>
-          <div><div class="slot">${side}${i + 1}${mine ? " · you" : ""} · ${cur ? "hovering" : "planning"}</div><div class="cname">${esc(hov)}</div></div></div>`;
+        ph += `<div class="pick hovering ${cur ? "current" : ""}" style="--splash:url('${centerImg(hov)}')" title="${mine ? "You're" : "Your teammate is"} hovering ${esc(hov)} in the client">
+          <div class="pick-art" aria-hidden="true"></div>
+          <div class="pick-info"><div class="slot">${side}${i + 1}${mine ? " · you" : ""} · ${cur ? "hovering" : "planning"}</div><div class="cname">${esc(hov)}</div></div></div>`;
       } else if (!cur && g < ghosts.length) {
         const [r, [c, pr]] = ghosts[g++];
-        ph += `<div class="pick likely" title="Predicted from pro draft patterns">
-          <div class="portrait" style="background-image:url('${champImg(c)}')"></div>
-          <div><div class="slot">${side}${i + 1} · likely</div><div class="cname">${esc(c)}</div>
+        ph += `<div class="pick likely" style="--splash:url('${centerImg(c)}')" title="Predicted from pro draft patterns">
+          <div class="pick-art" aria-hidden="true"></div>
+          <div class="pick-info"><div class="slot">${side}${i + 1} · likely</div><div class="cname">${esc(c)}</div>
           <span class="muted">${ROLE_NAME[r]} · ${pct(pr)}</span></div></div>`;
       } else {
-        ph += `<div class="pick ${cur ? "current" : ""}"><div class="portrait"></div>
-          <div><div class="slot">${side}${i + 1}</div><div class="cname muted">${cur ? "Picking…" : ""}</div></div></div>`;
+        ph += `<div class="pick ${cur ? "current" : ""}">
+          <div class="pick-info"><div class="slot">${side}${i + 1}</div><div class="cname muted">${cur ? "Picking…" : ""}</div></div></div>`;
       }
     }
     $(`#${lower}Picks`).innerHTML = ph;
@@ -1089,25 +1097,69 @@ function renderTeams(instant = false) {   // instant: draw a just-typed champion
   BOARD_SEEN = true;
 }
 
+/* The win meter: both chances big at the ends, the bar between them with a gold seam where they meet, and
+   light flowing toward the favoured team (faster the bigger its edge). The numbers count to each new value.
+   When the last pick locks in, the draft-complete reveal plays once: the banner lights in the favoured
+   team's colour, their side glows, the numbers count up from even and light is thrown toward them. */
+const METER = { shown: 0.5, raf: 0 };
+const REVEAL = { done: true, key: "" };   // (a draft that's already complete when the page opens isn't revealed)
+function meterTo(p, from = null) {
+  cancelAnimationFrame(METER.raf);
+  const set = (x) => {
+    METER.shown = x;
+    $("#mBlue").innerHTML = `${(x * 100).toFixed(1)}<small>%</small>`;
+    $("#mRed").innerHTML = `${((1 - x) * 100).toFixed(1)}<small>%</small>`;
+  };
+  const a = from ?? METER.shown;
+  if (!window.ACPFx?.full() || document.hidden || Math.abs(p - a) < 0.0005) return set(p);
+  const t0 = performance.now(), dur = from == null ? 650 : 1150;
+  const tick = (now) => {
+    const k = Math.min(1, (now - t0) / dur);
+    set(a + (p - a) * (1 - Math.pow(1 - k, 4)));   // (quick, then settling)
+    if (k < 1) METER.raf = requestAnimationFrame(tick);
+  };
+  METER.raf = requestAnimationFrame(tick);
+}
+function playReveal(pBlue) {
+  const side = pBlue >= 0.5 ? "B" : "R", rgb = side === "B" ? "10, 200, 185" : "232, 64, 87";
+  const fx = $("#revealFx"), team = $(side === "B" ? "#blueSide" : "#redSide");
+  fx.style.setProperty("--rc", rgb);
+  for (const el of [fx, team]) { el.classList.remove(el === fx ? "play" : "won"); void el.offsetWidth; }
+  fx.classList.add("play");
+  team.classList.add("won");
+  clearTimeout(REVEAL.t);
+  REVEAL.t = setTimeout(() => { fx.classList.remove("play"); team.classList.remove("won"); }, 2600);
+  meterTo(pBlue, 0.5);
+  const bar = $("#winbar").getBoundingClientRect();
+  if (bar.width) window.ACPFx?.burst(bar.left + bar.width * pBlue, bar.top + bar.height / 2, { dir: side === "B" ? -1 : 1, rgb: rgb.replace(/ /g, ""), n: 64 });
+}
 function renderWinbar() {
   let pBlue = LAST_P, label = "";
   if (RES.complete) {
     pBlue = RES.verdict.p_blue;
-    label = `Blue ${pct1(pBlue)} · Red ${pct1(1 - pBlue)} (final draft)`;
+    label = "Final draft";
   } else if (RES.recs?.length) {
     const ev = RES.recs[0].evidence;
     const side = RES.acting;
     pBlue = side === "B" ? ev.win_before : 1 - ev.win_before;
-    label = S.loaded ? `Blue ${pct1(pBlue)} · Red ${pct1(1 - pBlue)} (so far)`
-      : `Blue ${pct1(pBlue)} · Red ${pct1(1 - pBlue)}  →  ${SIDE[side]} ${pct1(ev.win_after)} with ${RES.recs[0].champ}`;
-  } else {
-    if (RES.p_blue_now != null) pBlue = RES.p_blue_now;
-    label = `Blue ${pct1(pBlue)} · Red ${pct1(1 - pBlue)}`;
-  }
+    label = S.loaded ? "So far: the rest of the champions still to come"
+      : `With <b>${esc(RES.recs[0].champ)}</b>: <span class="to-${side}">${SIDE[side]} ${pct1(ev.win_after)}</span>`;
+  } else if (RES.p_blue_now != null) pBlue = RES.p_blue_now;
   LAST_P = pBlue;
   $("#wbBlue").style.width = `${pBlue * 100}%`;
   $("#wbRed").style.width = `${(1 - pBlue) * 100}%`;
-  $("#wbLabel").textContent = label;
+  $("#winbar").style.setProperty("--seam", `${(pBlue * 100).toFixed(2)}%`);
+  const meter = $("#meter");
+  meter.classList.toggle("lean-B", pBlue > 0.505);
+  meter.classList.toggle("lean-R", pBlue < 0.495);
+  meter.style.setProperty("--flow", `${Math.max(0.9, 2.8 - Math.abs(pBlue - 0.5) * 14).toFixed(2)}s`);
+  $("#wbLabel").innerHTML = label;
+  const key = [...S.blue, ...S.red].map((p) => p.champ).join(",");
+  if (RES.complete && !REVEAL.done && key !== REVEAL.key && S.mode !== "stats") {
+    REVEAL.key = key;
+    playReveal(pBlue);
+  } else meterTo(pBlue);
+  REVEAL.done = !!RES.complete;
   $("#bluePct").textContent = pct(pBlue);
   $("#redPct").textContent = pct(1 - pBlue);
   const elo = RES.elo || {};
@@ -1765,6 +1817,7 @@ function applyClient(st, force = false) {
   CL.st = st;
   CL.cs = st.status === "on" && st.phase === "ChampSelect" && st.champ_select ? st.champ_select : null;
   CL.game = st.status === "on" && st.game ? st.game : null;
+  window.ACPFx?.setInGame(!!CL.game);   // (your game is on: the particles and the art turns rest until it ends)
   renderClient();
   syncFlags();
   keepAwake();

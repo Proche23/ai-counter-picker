@@ -3,7 +3,8 @@
    - a spark where you click a button, a suggestion, a champion or a switch
    - sliders filled with gold up to their thumb (from the middle when the range runs through 0) */
 (() => {
-  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  // (calm effects: Windows' "reduce motion", unless Full was chosen in the theme picker; theme.js sets the class)
+  const calm = { get matches() { return document.documentElement.classList.contains("fx-calm"); } };
   const CLICKABLE = "button, .rec, .cell:not(.used), .chip[data-c], .ban.filled, .pick .role, label.chk, label.check, .suggest li, .sugg div";
   const TEAL = ".gold, .team-btn.blue, label.chk, label.check";
   const RED = ".del, .ban-it, .team-btn.red, .ban.filled";
