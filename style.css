@@ -629,26 +629,34 @@ button.mini.del:hover { color: #ffd6dc; box-shadow: inset 0 0 0 1px rgba(var(--b
 .m-num.red { color: var(--red); text-align: right; }
 .meter.lean-B .m-num.blue, .meter.lean-R .m-num.red { text-shadow: 0 0 18px currentColor; }
 .meter.lean-B .m-num.red, .meter.lean-R .m-num.blue { opacity: .7; }
-.winbar { position: relative; height: 14px; display: flex; border: 1px solid var(--edge-hi); background: var(--rail); box-shadow: inset 0 0 0 1px rgba(var(--bg0-rgb), .9); }
-.wb-blue, .wb-red { position: relative; overflow: hidden; transition: width .8s cubic-bezier(.16, 1, .3, 1); }
+.winbar { position: relative; height: 14px; display: flex; border: 1px solid var(--edge-hi); background: var(--rail); box-shadow: inset 0 0 0 1px rgba(var(--bg0-rgb), .9);
+  container-type: inline-size; --pb: .5; --kb: max(var(--pb), .02); --kr: max(calc(1 - var(--pb)), .02); }
+/* Blue's share (--pb, set by app.js) moves the bar by transform only, which the graphics card does by itself:
+   each side covers the whole bar, shrunk to its share from its own end (it used to change their widths, which
+   the page had to lay out and repaint on every frame of the move, so it stuttered while a pick was being drawn) */
+.wb-blue, .wb-red { position: absolute; inset: 0; overflow: hidden; transition: transform .8s cubic-bezier(.16, 1, .3, 1); }
+.wb-blue { transform-origin: 0 50%; transform: scaleX(var(--pb)); }
+.wb-red { transform-origin: 100% 50%; transform: scaleX(calc(1 - var(--pb))); }
 .wb-blue { background: linear-gradient(90deg, var(--blue-dk), var(--blue)); }
 .wb-red { background: linear-gradient(90deg, var(--red), var(--red-dk)); }
 /* the flow: soft bands of light moving toward the favoured team's end. The strip is one band (140px) longer
    than the bar and slides by one band, then starts over: the same picture. A slide runs on the graphics card;
-   moving the bands inside the strip instead (background-position) repainted the bar on every frame. */
+   moving the bands inside the strip instead (background-position) repainted the bar on every frame.
+   (The side is shrunk to its share, --kb / --kr, so its bands are drawn that much wider and slide that much
+   further: on screen they stay 140px.) */
 .wb-blue::after, .wb-red::after {
   content: ""; position: absolute; top: 0; bottom: 0; left: 0; right: 0; opacity: 0; transition: opacity .5s var(--ease);
-  background: linear-gradient(90deg, transparent 30%, rgba(255, 255, 255, .3) 50%, transparent 70%) 0 0 / 140px 100% repeat-x;
+  background: linear-gradient(90deg, transparent 30%, rgba(255, 255, 255, .3) 50%, transparent 70%) 0 0 / calc(140px / var(--k, 1)) 100% repeat-x;
 }
-.wb-blue::after { right: -140px; }
-.wb-red::after { left: -140px; }
+.wb-blue::after { --k: var(--kb); right: calc(-140px / var(--k)); }
+.wb-red::after { --k: var(--kr); left: calc(-140px / var(--k)); }
 .meter.lean-B .wb-blue::after { opacity: 1; animation: flow-l var(--flow, 2.4s) linear infinite; }
 .meter.lean-R .wb-red::after { opacity: 1; animation: flow-r var(--flow, 2.4s) linear infinite; }
-@keyframes flow-l { to { transform: translateX(-140px); } }
-@keyframes flow-r { to { transform: translateX(140px); } }
-.wb-seam { position: absolute; top: -6px; bottom: -6px; left: var(--seam, 50%); z-index: 1; width: 2px; margin-left: -1px; pointer-events: none;
+@keyframes flow-l { to { transform: translateX(calc(-140px / var(--k, 1))); } }
+@keyframes flow-r { to { transform: translateX(calc(140px / var(--k, 1))); } }
+.wb-seam { position: absolute; top: -6px; bottom: -6px; left: 0; z-index: 1; width: 2px; margin-left: -1px; pointer-events: none;
   background: var(--accent-hi); box-shadow: 0 0 8px rgba(var(--accent-glint-rgb), .9), 0 0 22px rgba(var(--accent-rgb), .7);
-  transition: left .8s cubic-bezier(.16, 1, .3, 1); }
+  transform: translateX(calc(var(--pb) * 100cqw)); transition: transform .8s cubic-bezier(.16, 1, .3, 1); }
 .wb-seam::before { content: ""; position: absolute; top: 50%; left: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; transform: rotate(45deg);
   background: var(--gem); box-shadow: 0 0 10px rgba(var(--accent-rgb), .8); }
 /* trying a suggestion: the bar moves to what it would make the draft, a dashed mark stays where it is now,
@@ -784,7 +792,7 @@ button.mini.del:hover { color: #ffd6dc; box-shadow: inset 0 0 0 1px rgba(var(--b
 .cell .pres { position: absolute; top: 2px; left: 2px; font-size: 9.5px; background: rgba(var(--bg0-rgb), .85); color: var(--gold); padding: 0 3px; border-radius: 2px; }
 
 /* ------------------------------------------------------------ your build */
-.mybuild { max-width: 1500px; margin: 0 auto; padding: 0 20px 18px; }
+.mybuild { max-width: 1500px; margin: 0 auto; padding: 0 20px 18px; scroll-margin-top: calc(var(--head-h) + 10px); }
 .mybuild[hidden] { display: none; }
 .mb-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
 .mb-head h2 { margin: 0; }
@@ -1446,7 +1454,7 @@ body.tracker { display: flex; flex-direction: column; min-height: 100vh; }
 .tk-note b { color: var(--white); }
 .tk-note-gem { flex: none; width: 7px; height: 7px; margin-top: 5px; transform: rotate(45deg); background: linear-gradient(135deg, var(--energy-pale), var(--energy) 50%, var(--energy-dk)); box-shadow: 0 0 8px rgba(var(--energy-rgb), .9); }
 .tk-winbar { height: 20px; margin: 0; }
-.tk-winbar .wb-label { font-size: 11px; }
+.tk-winbar .wb-label { font-size: 11px; position: relative; z-index: 1; flex: 1; }
 
 .tk-teams { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .tk-team { min-width: 0; padding: 8px 7px; background: var(--panel); border: 1px solid var(--edge); border-top: 3px solid var(--blue); box-shadow: var(--shadow); }

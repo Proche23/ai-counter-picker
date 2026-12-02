@@ -1211,9 +1211,7 @@ function meterTo(p, from = null) {
   METER.raf = requestAnimationFrame(tick);
 }
 function setBar(p) {   // the bar, its seam and the flow at Blue's chance p
-  $("#wbBlue").style.width = `${p * 100}%`;
-  $("#wbRed").style.width = `${(1 - p) * 100}%`;
-  $("#winbar").style.setProperty("--seam", `${(p * 100).toFixed(2)}%`);
+  $("#winbar").style.setProperty("--pb", p.toFixed(4));   // (style.css moves both sides and the seam from it, by transform)
   const meter = $("#meter");
   meter.classList.toggle("lean-B", p > 0.505);
   meter.classList.toggle("lean-R", p < 0.495);
@@ -1371,6 +1369,7 @@ function comparePicks(picks) {
 
 function renderRecs() {
   previewOff();   // (the card under the mouse is being replaced)
+  helperDraft();   // (the same picks in the League helper's window, in champ select)
   const box = $("#recs"), title = $("#recsTitle");
   const personal = RES.role_picks;
   const showRole = S.solo && !S.loaded && RES.next?.action === "pick" &&
@@ -1704,7 +1703,7 @@ function liveHTML() {
       <div class="live-out"><div class="lv-sum" id="lvSum"></div>
         <span class="lv-odds" title="How often pro teams in this spot went on to win (LCK and international games).">Pro odds</span>
         <div class="big" id="lvP"></div><div class="muted" id="lvNote"></div>
-        <div class="winbar mini"><div class="wb-blue" id="lvBlue" style="width:50%"></div><div class="wb-red" id="lvRed" style="width:50%"></div></div></div>
+        <div class="winbar mini" id="lvBar"><div class="wb-blue" id="lvBlue"></div><div class="wb-red" id="lvRed"></div></div></div>
       <div><h3>If the game goes like this <span class="lv-odds">Pro odds</span></h3>
         <table class="mini"><thead><tr><th>Gold at</th><th>Blue 3k down</th><th>1.5k down</th><th>Even</th><th>1.5k up</th><th>3k up</th></tr></thead><tbody>${rows}</tbody></table>
         <p class="muted">Blue's win chance from the gold difference alone (the lab's gold-only model, which already counts the towers and dragons that usually come with a lead).</p></div>
@@ -1737,8 +1736,7 @@ function bindLive() {
     const d = p - pre;
     $("#lvNote").textContent = `Win chance at ${m} min${goldOnly ? " from the gold difference" : " from the full score"}. Before the game: Blue ${pct1(pre)}` +
       (Math.abs(d) >= 0.005 ? `; ${d > 0 ? "Blue" : "Red"} has gained ${pct1(Math.abs(d))} since.` : ".");
-    $("#lvBlue").style.width = `${p * 100}%`;
-    $("#lvRed").style.width = `${(1 - p) * 100}%`;
+    $("#lvBar").style.setProperty("--pb", p.toFixed(4));
   };
   root.querySelectorAll("input,select").forEach((el) => el.addEventListener("input", upd));
   $("#lvModeGold").onclick = () => setMode(true);
@@ -2021,6 +2019,7 @@ function applyClient(st, force = false) {
   renderClient();
   syncFlags();
   keepAwake();
+  helperDraft();   // (champ select over: the helper's window drops the picks)
   if (PH.open && (st.phone?.watching || 0) !== PH.watching) refreshPhone();   // a phone just connected (or left)
   const mode = S.follow && st.status === "on" && casualQueue(st);
   showCasualLobby(st, mode);
@@ -2663,7 +2662,7 @@ function renderPhonePair(full) {
 /* ------------------------------------------------------- your build */
 // under the board: click the champion you're playing and get its pro build for this game
 // (runes, spells, items in buying order, skill order; against your lane opponent once they're picked)
-const MB = { key: "", req: 0, data: null, side: null, advice: "" };
+const MB = { key: "", req: 0, data: null, side: null, advice: "", scrolled: "" };
 function myBuildPicks() {   // the champions you could be playing: your team's (both teams when you're analysing)
   const sides = S.us ? [S.us] : ["B", "R"];
   return sides.flatMap((side) => (side === "B" ? S.blue : S.red).map((p) => ({ ...p, side })));
@@ -2671,7 +2670,7 @@ function myBuildPicks() {   // the champions you could be playing: your team's (
 function renderMyBuild() {
   const sec = $("#myBuild"), picks = myBuildPicks();
   sec.hidden = !RES || !picks.length;
-  if (sec.hidden) { MB.key = ""; MB.data = null; MB.req++; return; }
+  if (sec.hidden) { MB.key = ""; MB.data = null; MB.req++; MB.scrolled = ""; return; }   // (a new draft scrolls again)
   // the champion you clicked; in solo queue your own pick is chosen for you
   const cur = picks.find((p) => p.champ === S.myChamp) || picks.find((p) => p.me) || null;
   const roleOf = (p) => p.role || roleMap(p.side)[p.champ] || "";
@@ -2701,9 +2700,24 @@ function renderMyBuild() {
     MB.advice = "";
     $("#mbBody").innerHTML = '<div id="mbAdvice"></div>' + myBuildHTML(d);
     updateBuildAdvice();
+    autoScrollBuild(cur);
   }).catch(() => {
     if (req === MB.req) { MB.key = ""; $("#mbBody").innerHTML = `<p class="muted">Couldn't load the build. Is serve.py running?</p>`; }
   }).finally(() => { if (req === MB.req) $("#mbBody").classList.remove("loading"); });
+}
+// Your own champion locked in: the page goes down to its runes and items by itself, once per draft and champion.
+// Following your League client that's as soon as you lock in (the board fills in the rest by itself); filling
+// the board in by hand, it waits until the draft is complete, so it never pulls the board away while you type
+// the next picks. Not while the build is already on screen, the page is hidden or the Ranked Ladder/My Stats is open.
+function autoScrollBuild(cur) {
+  if (!cur?.me || document.hidden || S.mode === "stats") return;
+  if (!following() && !RES?.complete) return;
+  const key = `${S.clientKey || ""}|${cur.side}|${cur.champ}`;
+  if (MB.scrolled === key) return;
+  MB.scrolled = key;
+  const sec = $("#myBuild"), r = sec.getBoundingClientRect();
+  if (sec.hidden || (r.top >= 0 && r.top < innerHeight * 0.5)) return;   // (already there)
+  requestAnimationFrame(() => sec.scrollIntoView({ behavior: window.ACPFx?.full() ? "smooth" : "auto", block: "start" }));
 }
 function liveBuy(d, player, players) {
   const owned = new Set(player.items || []);
@@ -2734,11 +2748,12 @@ function liveBuy(d, player, players) {
 // The League helper's small window during your game (the website: the helper's /show): your build (1.8) and your
 // team's live win chance (1.9). The same news is sent again only every 20 s (the window drops what it hasn't
 // heard about for 2 minutes); none after the game.
-const HI = { sent: "", at: 0, build: null, live: null };
+const HI = { sent: "", at: 0, build: null, live: null, draft: null };
 function helperSend() {
   if (!window.acpClient?.show) return;
   const live = CL.game ? HI.live : null;   // (the win chance only while a game is on: never the last one again after it)
-  const payload = HI.build || live ? { ...(HI.build || {}), live } : null;
+  const draft = CL.cs ? HI.draft : null;   // (and the draft advice only in champ select)
+  const payload = HI.build || live || draft ? { ...(HI.build || {}), live, draft } : null;
   const text = JSON.stringify(payload);
   if (text === HI.sent && (!payload || Date.now() - HI.at < 20000)) return;
   HI.sent = text;
@@ -2753,8 +2768,47 @@ function helperItems(d, player, buy) {   // the build path's first 6 items with 
     const alt = d.build?.alt_build;
     const route = (alt && alt.keystone === player.runes?.[0] ? alt.items : d.buy_path || []).filter((n) => META.items[n]);
     HI.build = { v: VER, champ: d.champ, path: route.slice(0, 6).map((n) => ({ id: id(n), name: n, have: owned.has(id(n)) })),
-                 next: buy && META.items[buy.item] ? { id: id(buy.item), name: buy.item, why: buy.why } : null };
+                 next: buy && META.items[buy.item] ? { id: id(buy.item), name: buy.item, why: buy.why } : null,
+                 start: helperStart(d.build, id, owned) };
   }
+  helperSend();
+}
+// The items to start with, for the helper's window at the start of your game (2.3): the pros' usual start against
+// your lane opponent's kind of lane when that differs, else the usual start (as the build section shows them), or
+// without timeline games the first start the final inventories point to. [{id, name, n (how many), have}]
+function helperStart(bd, id, owned) {
+  const tl = bd?.order_source === "timeline" ? bd.timeline : null;
+  const usual = tl?.start?.[0]?.items || [];
+  const vs = tl?.start_now?.items;
+  const combo = vs?.length ? vs : usual.length ? usual : bd?.start?.length ? [[bd.start[0], 1]] : [];
+  return combo.filter(([n]) => META.items[n]).slice(0, 4).map(([n, c]) => ({ id: id(n), name: n, n: c || 1, have: owned.has(id(n)) }));
+}
+// Champ select in the helper's window (2.3): your team's win chance as the draft stands, and the top 5 picks with
+// your team's chance with each (the same numbers as the board's cards and its "With X" line). On your team's pick
+// they're the board's suggestions; while the other team picks or bans are on, the best picks for your role, with
+// no chance yet (it depends on what's still to come). turn: me, teammate, enemy, ban or done (the draft is complete).
+function helperDraft() {
+  let draft = null;
+  if (following() && RES && !S.loaded && ["B", "R"].includes(S.us)) {
+    const side = S.us, r3 = (x) => Math.round(x * 1000) / 1000, ours = (x) => (side === "R" ? 1 - x : x);
+    const nxt = RES.next;
+    const now = RES.complete && RES.verdict ? RES.verdict.p_blue : RES.p_blue_now;
+    const turn = !nxt ? "done" : nxt.action === "ban" ? "ban" : nxt.side === side ? (RES.solo_turn === "teammate" ? "teammate" : "me") : "enemy";
+    const hv = CL.myHover;
+    let picks = [];
+    if (nxt?.action === "pick" && nxt.side === side) {
+      picks = (RES.recs || []).slice(0, 5).map((r) => {
+        const p = winAfter(r);
+        return { name: r.champ, key: BY_NAME[r.champ]?.id || "", role: r.role || "", p: typeof p === "number" ? r3(p) : null, d: r3(winGain(r) / 100), hover: r.champ === hv };
+      });
+    } else if (nxt && RES.role_picks?.picks?.length) {
+      picks = RES.role_picks.picks.slice(0, 5).map((r) => ({ name: r.champ, key: BY_NAME[r.champ]?.id || "", role: RES.role_picks.role || "", p: null, d: null, hover: r.champ === hv }));
+    }
+    draft = { v: VER, side, role: S.myRole || "", turn, now: typeof now === "number" ? r3(ours(now)) : null, picks };
+  }
+  const text = JSON.stringify(draft);
+  if (text === JSON.stringify(HI.draft)) return;
+  HI.draft = draft;
   helperSend();
 }
 // What moved the live chance: the biggest thing that changed in the score from a to b (Blue minus Red, as the
