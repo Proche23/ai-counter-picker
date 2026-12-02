@@ -1,6 +1,7 @@
 "use strict";
 /* Small touches shared by every page:
-   - a spark where you click a button, a suggestion, a champion or a switch
+   - a spark where you click a button, a suggestion, a champion or a switch (in the region's own shape and
+     motion, drawn by theme.js; this plain one only if theme.js isn't there)
    - sliders filled with gold up to their thumb (from the middle when the range runs through 0) */
 (() => {
   // (calm effects: Windows' "reduce motion", unless Full was chosen in the theme picker; theme.js sets the class)
@@ -13,6 +14,8 @@
     if (e.button !== 0 || calm.matches) return;
     const t = e.target.closest?.(CLICKABLE);
     if (!t || t.disabled) return;
+    const tone = t.matches(RED) ? "red" : t.matches(TEAL) ? "teal" : "";
+    if (window.ACPTheme?.spark) return window.ACPTheme.spark(e.clientX, e.clientY, tone);   // (the region's own click: theme.js)
     const s = document.createElement("span");
     s.className = `spark${t.matches(RED) ? " red" : t.matches(TEAL) ? " teal" : ""}`;
     s.style.left = `${e.clientX}px`;

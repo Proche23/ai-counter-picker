@@ -6,7 +6,7 @@
    browser. Following the League client, phone mode, the tracker window and Riot look-ups need the PC. */
 (() => {
   const realFetch = window.fetch.bind(window);
-  const V = "e408d31336";   // (build_web.py: this build's stamp, so a browser never mixes files from two builds)
+  const V = "c16f7acf5d";   // (build_web.py: this build's stamp, so a browser never mixes files from two builds)
   const BASE = new URL(".", document.currentScript?.src || location.href);   // where the site's files are
   const file = (p) => `${new URL(p, BASE).href}?v=${V}`;
   const STATIC = { "/api/meta": "data/meta.json", "/api/lab": "data/lab.json", "/api/lab_games": "data/lab_games.json" };
@@ -95,7 +95,7 @@
   // engine turns that into the board's state (the same Python as the PC version), and the page's live
   // request (/api/client) is answered like the PC version's: at once when something changed, else when it does.
   const HELPER = "http://127.0.0.1:8799";
-  const HELPER_NEWEST = "1.9";   // (build_web.py: web/league-helper.ps1's version; an older helper still works, and the League window offers this one)
+  const HELPER_NEWEST = "2.0";   // (build_web.py: web/league-helper.ps1's version; an older helper still works, and the League window offers this one)
   // Nothing may stop the board following for good: every look at the helper and every read by the engine has
   // a time limit, a look that never ends is given up on, and a hidden page looks again as soon as it's shown.
   const ASK_MS = 8000, PARSE_MS = 20000, GRACE_MS = 12000;   // (a read by the engine takes well under a second)
@@ -301,6 +301,164 @@
     return engine("POST", "/api/mystats-compare", "", JSON.stringify({ state: st, role, count, stale, why }), 60000);
   }
 
+  // ---- the Ranked Ladder: LoLalytics' ranked statistics at your rank. A website can't read another site, so
+  // the League helper on this PC (2.0 and later) reads each page it needs from LoLalytics (a lane's tier list, a
+  // champion's counters) at LoLalytics' pace: one at a time, 2.5 s apart, at most 150 an hour, nothing for 15
+  // minutes after a refusal or a check page. The engine lists the pages an answer needs ("want"); they're read
+  // here one at a time and handed to it. What's read stays in this browser (IndexedDB: LoLalytics' data is never
+  // on the website): tier lists for 12 hours, counters for 3 days, then read again (the old copy shows meanwhile).
+  const LD_NEED = "2.0";   // (the first helper that reads LoLalytics)
+  const LD_KEEP_S = 14 * 86400;   // (a page older than this is dropped from this browser)
+  const LD = { queue: [], queued: new Set(), busy: null, pump: null, helper: "none", version: null, checkedAt: 0,
+               pausedUntil: 0, why: null, loadedFor: null, loading: null };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let idbOpen = null;
+  function idb() {
+    if (!idbOpen) {
+      idbOpen = new Promise((resolve, reject) => {
+        const rq = indexedDB.open("acp-ladder", 1);
+        rq.onupgradeneeded = () => rq.result.createObjectStore("pages");
+        rq.onsuccess = () => resolve(rq.result);
+        rq.onerror = () => reject(rq.error);
+        rq.onblocked = () => reject(new Error("blocked"));
+      });
+      idbOpen.catch(() => { idbOpen = null; });
+    }
+    return idbOpen;
+  }
+  async function idbAll() {   // every page kept here, {key: {at, data}} (and the old ones dropped)
+    const db = await idb();
+    return new Promise((resolve, reject) => {
+      const out = {}, tx = db.transaction("pages", "readwrite"), cut = Date.now() / 1000 - LD_KEEP_S;
+      tx.objectStore("pages").openCursor().onsuccess = (e) => {
+        const c = e.target.result;
+        if (!c) return;
+        if (c.value && c.value.at > cut) out[c.key] = c.value; else c.delete();
+        c.continue();
+      };
+      tx.oncomplete = () => resolve(out);
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+  async function idbPut(key, rec) {
+    const db = await idb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("pages", "readwrite");
+      tx.objectStore("pages").put(rec, key);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+  function ladderReady() {   // the pages kept in this browser, in the engine (once each time it starts)
+    if (LD.loadedFor && LD.loadedFor === worker) return Promise.resolve();
+    if (!LD.loading) {
+      LD.loading = (async () => {
+        await boot();
+        const w = worker;
+        let records = {};
+        try { records = await idbAll(); } catch (e) { /* (no storage: a private window, so pages are read each visit) */ }
+        const res = await engine("POST", "/api/ladder-load", "", JSON.stringify({ records }), 60000);
+        if (res.ok && w === worker) LD.loadedFor = w;
+      })().catch(() => {}).finally(() => { LD.loading = null; });
+    }
+    return LD.loading;
+  }
+  async function ladderHelper() {   // is the helper running, and new enough? (asked again after a while)
+    if (Date.now() - LD.checkedAt < (LD.helper === "ok" ? 60000 : 2500)) return;
+    LD.checkedAt = Date.now();
+    try {
+      const p = await helperGet("/ping", 3000);
+      LD.version = p.helper || null;
+      LD.helper = olderThan(p.helper, LD_NEED) ? "old" : "ok";
+    } catch (e) { LD.helper = "none"; }
+  }
+  const ladderIO = () => {   // what the engine is told about the reading
+    const paused = Math.max(0, Math.round((LD.pausedUntil - Date.now()) / 1000));
+    return { helper: LD.helper, version: LD.version, need: LD_NEED, busy: LD.busy, queued: [...LD.queued], paused_s: paused,
+             error: LD.helper === "ok" ? LD.why : null };
+  };
+  function ladderAsk(url) {   // a LoLalytics address the engine wants -> the helper's question (these two kinds only)
+    let u;
+    try { u = new URL(url); } catch (e) { return null; }
+    if (u.origin !== "https://lolalytics.com") return null;
+    const q = u.searchParams, lane = q.get("lane") || "", tier = q.get("tier") || "";
+    if (u.pathname === "/lol/tierlist/") return new URLSearchParams({ kind: "tier", lane, tier });
+    const m = u.pathname.match(/^\/lol\/([a-z0-9]+)\/counters\/$/);
+    return m ? new URLSearchParams({ kind: "counters", champ: m[1], lane, vslane: q.get("vslane") || "", tier }) : null;
+  }
+  async function ladderRead(w) {   // one page through the helper -> {text} | {missing: true} | null (not now)
+    const q = ladderAsk(w.url);
+    for (let i = 0; i < 120; i++) {   // (a page takes a second or two: the helper says when to ask again)
+      let r, o = {};
+      const stop = new AbortController(), t = setTimeout(() => stop.abort(), 15000);
+      try {
+        r = await realFetch(`${HELPER}/lolalytics?${q}`, { cache: "no-store", signal: stop.signal });
+        if (r.status === 200) { const text = await r.text(); LD.why = null; return { text }; }
+        o = await r.json().catch(() => ({}));
+      } catch (e) {   // (the helper went away: the next answer looks for it again)
+        LD.helper = "none";
+        LD.checkedAt = 0;
+        return null;
+      } finally {
+        clearTimeout(t);
+      }
+      if (r.status === 202) { await sleep(Math.max(300, Math.min(5000, Number(o.wait_ms) || 1000))); continue; }
+      if (r.status === 404) return { missing: true };
+      if (r.status === 429) {   // (LoLalytics asked to wait, or this hour's pages are used up)
+        LD.pausedUntil = Date.now() + Math.max(5, Number(o.wait_s) || 900) * 1000;
+        LD.why = o.why || "LoLalytics asked to wait";
+        return null;
+      }
+      LD.why = o.error || `the League helper answered ${r.status}`;
+      return null;
+    }
+    return null;
+  }
+  async function ladderPump() {   // read what's waiting, one page at a time, for as long as the helper can
+    while (LD.queue.length && LD.helper === "ok" && Date.now() >= LD.pausedUntil) {
+      const w = LD.queue.shift();
+      LD.queued.delete(w.key);
+      LD.busy = w.key;
+      try {
+        const got = await ladderRead(w);
+        if (got) {
+          const res = await engine("POST", "/api/ladder-put", "", JSON.stringify({ key: w.key, ...got }), 60000);
+          const out = await res.json();
+          if (res.ok && out.rec) idbPut(w.key, out.rec).catch(() => {});
+        }
+      } catch (e) {
+        LD.why = `couldn't read a page through the League helper (${(e && e.message) || e})`;
+      } finally {
+        LD.busy = null;
+      }
+    }
+  }
+  async function ladderAnalyze(body) {   // the board's answer on the Ranked Ladder: from the pages here, and what it still needs
+    await Promise.all([ladderReady(), ladderHelper()]);
+    body.ladder_io = ladderIO();
+    const res = await engine("POST", "/api/analyze", "", JSON.stringify(body));
+    if (!res.ok) return res;
+    const out = await res.json();
+    const L = out.ladder;
+    if (L) {
+      const want = Array.isArray(L.want) ? L.want : [];
+      delete L.want;
+      LD.queue = [];   // (only what this answer needs, tier lists first: an older draft's pages aren't read any more)
+      LD.queued.clear();
+      if (LD.helper === "ok") {
+        for (const w of want) {
+          if (!w || typeof w.key !== "string" || w.key === LD.busy || LD.queued.has(w.key) || !ladderAsk(w.url)) continue;
+          LD.queued.add(w.key);
+          LD.queue.push(w);
+        }
+        if (LD.queue.length && !LD.pump) LD.pump = ladderPump().finally(() => { LD.pump = null; });
+      }
+      L.pending = Math.max(L.pending || 0, LD.queue.length + (LD.busy ? 1 : 0));
+      L.web = true;
+    }
+    return json(out, res.status);
+  }
+
   // ---- every /api/... request the pages make
   window.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === "string" ? input : input.url, location.href);
@@ -330,6 +488,11 @@
       const run = MS.chain.then(() => myStats(url.searchParams));
       MS.chain = run.catch(() => {});
       return run;
+    }
+    if (path === "/api/analyze" && method === "POST" && typeof init.body === "string" && init.body.includes('"ladder"')) {
+      let body = null;
+      try { body = JSON.parse(init.body); } catch (e) { body = null; }
+      if (body && body.mode === "ladder") return ladderAnalyze(body);   // (the Ranked Ladder: pages read through the helper)
     }
     if (path === "/api/games") return json([]);
     if (path === "/api/game") return json({ error: "Replaying a pro game (judged only with the games played before it) needs the desktop version." }, 400);

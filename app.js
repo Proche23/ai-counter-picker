@@ -17,7 +17,8 @@ const DRIVER_LABEL = {
   vs_lane: "lane matchup",
 };
 // the Ranked Ladder tab: the board answers from every ranked game at one rank (LoLalytics, read on this PC:
-// acp/ladder.py) instead of pro games. (It's still "solo" in the code's older names: soloMode, SOLO.)
+// acp/ladder.py; on the website through the League helper, kept in the browser: web-shim.js) instead of pro
+// games. (It's still "solo" in the code's older names: soloMode, SOLO.)
 const RANKS = ["iron", "bronze", "silver", "gold", "platinum", "emerald", "diamond", "master"];
 const RANK_LABEL = { iron: "Iron", bronze: "Bronze", silver: "Silver", gold: "Gold", platinum: "Platinum",
   emerald: "Emerald", diamond: "Diamond", master: "Master+" };
@@ -42,8 +43,7 @@ let META = null, VER = "", CHAMPS = [], BY_NAME = {}, KEY = {}, ALIAS = {};
 let POOL = null;   // your saved account's champions per role (from the Players page look-ups)
 let SWAP = null;      // {side, idx}: the pick being swapped; the next champion typed replaces it
 let CLEARED = null;   // the draft before "Clear draft", so Undo can bring it back
-let S = loadState() || freshState({ mode: location.hash === "#stats" ? "stats"
-  : location.hash === "#ladder" && !document.documentElement.classList.contains("web") ? "ladder" : "pro" });
+let S = loadState() || freshState({ mode: location.hash === "#stats" ? "stats" : location.hash === "#ladder" ? "ladder" : "pro" });
 let SHARED = null;   // a draft opened from a link (#d=...), applied once the champion list is in
 let RES = null;
 let LAST_P = 0.5;
@@ -99,10 +99,8 @@ function loadState() {
     }
     if (!Array.isArray(s.poolOff)) s.poolOff = [];
     if (s.mode === "solo") s.solo = !!s.proSolo;   // (saved on the old Solo queue tab: the switch as it was on the board)
-    const ladder = (s.mode === "ladder" || s.mode === "solo")   // (the Ranked Ladder stays on, like the old Solo queue tab's rank;
-      && !document.documentElement.classList.contains("web");   //  not on the website: it reads LoLalytics from your PC)
+    const ladder = s.mode === "ladder" || s.mode === "solo";   // (the Ranked Ladder stays on, like the old Solo queue tab's rank)
     s.mode = location.hash === "#stats" ? "stats" : location.hash === "#ladder" || (ladder && !location.hash) ? "ladder" : "pro";
-    if (s.mode === "ladder" && document.documentElement.classList.contains("web")) s.mode = "pro";
     return s;
   }
   catch (e) { return null; }
@@ -280,7 +278,6 @@ function pageLink(a) {   // a header link to this page's own tabs: "pro" (Draft)
 }
 function setMode(mode, quiet = false) {   // the tabs at the top: the pro board ("pro"), the Ranked Ladder ("ladder") or My Stats ("stats")
   if (mode === S.mode || !["pro", "stats", "ladder"].includes(mode)) return;
-  if (mode === "ladder" && isWeb()) return;   // (the Ranked Ladder reads LoLalytics from your PC: the desktop board only)
   const board = S.mode !== "stats" ? S.mode : null;   // (the board's data the screen shows now)
   S.mode = mode;
   clearTimeout(LADDER.timer);
@@ -1359,8 +1356,9 @@ function renderRecs() {
       const hov = r.champ === hv ? `<span class="hov" title="You're hovering this champion in the client">HOVER</span>` : "";
       const ban = canBan ? `<button class="mini ban-it" data-ban="${esc(r.champ)}" title="${esc(r.champ)} is banned in your game: take it out of the suggestions">⊘</button>` : "";
       const sq = r.evidence.solo ? `<span class="sq" title="Few pro games as ${ROLE_NAME[r.role]} (${r.evidence.games || 0}), so solo queue games help rate it: ${pct(r.evidence.solo.wr)} win rate in ${r.evidence.solo.games.toLocaleString()} high-elo solo queue games. Pro records are untouched.">SOLO Q</span>` : "";
+      const t2 = r.evidence.minor ? `<span class="sq t2" title="Few pro games as ${ROLE_NAME[r.role]} (${r.evidence.games || 0}), so tier-2 league games count a little: ${pct(r.evidence.minor.wr)} win rate in ${r.evidence.minor.games.toLocaleString()} games (${r.evidence.minor.leagues.map(([l, n]) => `${esc(l)} ${n}`).join(", ")}). They weigh much less than pro games, and pro records are untouched.">TIER 2</span>` : "";
       return `<div class="rec ${i === 0 ? "top" : ""} ${hov ? "hovered" : ""}" data-name="${esc(r.champ)}" data-role="${r.role}">${ban}
-        ${img(champImg(r.champ), r.champ)}<div><div class="rname">${esc(r.champ)} ${pro}${sq}${hov}</div>
+        ${img(champImg(r.champ), r.champ)}<div><div class="rname">${esc(r.champ)} ${pro}${sq}${t2}${hov}</div>
         <div class="rrole">${ROLE_NAME[r.role]}${ladderNote(r.evidence)}</div>
         <div class="rscore">${r.rating.toFixed(1)} <span class="rdelta ${d >= 0 ? "pos" : "neg"}">${signed(d)}% win</span></div></div></div>`;
     }).join("");
@@ -1391,7 +1389,7 @@ function soloNote() {   // under the suggestions in solo queue: what the champio
     const better = (pl.best_any || []).filter((x) => !shown.has(x.champ)).map((x) => x.champ);
     if (!pl.fallback && better.length) parts.push(`Best ${role} picks overall: <b>${better.map(esc).join(", ")}</b>.`);
     if (pl.taken?.length) parts.push(`Banned or taken: ${pl.taken.map(esc).join(", ")}.`);
-    if (pl.no_pro_data?.length) parts.push(`Too few ${GAMES()} as ${role} to judge: ${pl.no_pro_data.map(esc).join(", ")}${RES.solo_db || soloMode() ? "" : ' (a <a href="soloq.html">solo queue database</a> would rate them)'}.`);
+    if (pl.no_pro_data?.length) parts.push(`Too few ${RES.minor_db && !soloMode() ? "pro or tier-2 games" : GAMES()} as ${role} to judge: ${pl.no_pro_data.map(esc).join(", ")}${RES.solo_db || RES.minor_db || soloMode() ? "" : ' (a <a href="soloq.html">solo queue database</a> would rate them)'}.`);
   }
   if (!S.slot) parts.push("Your pick number isn't set, so champions you type count as teammates' picks: click a suggestion (or press Enter on an empty box) to lock yours.");
   if (tip) parts.push(tip);
@@ -1487,6 +1485,11 @@ function reasonsHTML(rec) {
     out.push(["Meta", `${pct(ev.presence)} presence (${pct(ev.pick)} pick, ${pct(ev.ban)} ban) · ${recent} · ${ev.record} overall`]);
   }
   if (ev.solo) out.push(["Solo queue", `only ${ev.games || 0} pro game${ev.games === 1 ? "" : "s"} in this role, so solo queue counts too: <b>${pct(ev.solo.wr)}</b> win rate in ${ev.solo.games.toLocaleString()} games (<a href="soloq.html#${encodeURIComponent(rec.champ)}/${rec.role}">matchups</a>)`]);
+  if (ev.minor) {   // lower-tier leagues (LDL, LCK CL, ...): solo queue mode, champions with few pro games only
+    const m = ev.minor, lg = (m.leagues || []).map(([l, n]) => `${esc(l)} ${n}`).join(", ");
+    const vs = m.vs?.length ? ` · ${m.vs.map((v) => `${v.record} vs ${esc(v.champ)}`).join(", ")}` : "";
+    out.push(["Tier 2 leagues", `only ${ev.games || 0} pro game${ev.games === 1 ? "" : "s"} in this role, so lower-tier league games count a little (much less than pro games): <b>${pct(m.wr)}</b> win rate in ${m.games.toLocaleString()} games${lg ? ` <span class="muted">(${lg})</span>` : ""}${vs}`]);
+  }
   if (ev.lane && !ev.rank) out.push(["Lane", `${ev.lane.record} vs ${esc(ev.lane.opp)}`]);
   if (ev.duo && ev.duo.n >= 3 && !ev.rank) out.push(["2v2", `${ev.duo.record} vs ${esc(ev.duo.opp)}`]);
   const syn = rec.synergy.filter((s) => s[0] >= 0.015 && s[3] >= 3 && recordWin(s[2])).slice(0, 2);
@@ -1953,6 +1956,7 @@ function applyClient(st, force = false) {
   CL.cs = st.status === "on" && st.phase === "ChampSelect" && st.champ_select ? st.champ_select : null;
   CL.game = st.status === "on" && st.game ? st.game : null;
   window.ACPFx?.setInGame(!!CL.game);   // (your game is on: the particles and the art turns rest until it ends)
+  document.dispatchEvent(new CustomEvent("acp-client", { detail: { phase: st.status === "on" ? st.phase || "" : "" } }));   // (music.js rests in champ select)
   renderClient();
   syncFlags();
   keepAwake();

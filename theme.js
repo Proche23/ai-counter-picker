@@ -88,6 +88,154 @@
   const BY_ID = Object.fromEntries(THEMES.map((t) => [t.id, t]));
   const KEY = "acp-theme";
 
+  // ------------------------------------------------------------- each region's own shapes and touch
+  // Beyond its colours, every region has shapes of its own, drawn here as small line drawings in its colours:
+  // its crest before each card title, an ornament in the cards' top corners (Hextech brackets, Piltover's deco
+  // steps, Zaun's pipes, Noxian spikes, Demacian wings, icicles, a brush curl, a sun, stars, chains, rope,
+  // bubbles, vines, tendrils), a faint pattern over the page (a honeycomb, deco fans, chevrons, snowflakes,
+  // waves, a star field...), its crest on a suggestion under the mouse, and its own click: a ring in its shape
+  // (a hexagon, a cog, a snowflake, a sun, a ripple, a rift...) and bits thrown off the way that region moves:
+  // shards, rising embers or bubbles, swirling petals or leaves, falling drops or confetti, motes pulled in.
+  const f1 = (n) => Math.round(n * 10) / 10;
+  const P = (cx, cy, r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  const poly = (pts) => `M${pts.map(([x, y]) => `${f1(x)} ${f1(y)}`).join("L")}Z`;
+  const ngon = (cx, cy, r, n, rot = -Math.PI / 2) => Array.from({ length: n }, (_, k) => P(cx, cy, r, rot + (k * 2 * Math.PI) / n));
+  const pth = (d) => `<path d='${d}'/>`;
+  const circ = (cx, cy, r) => `<circle cx='${f1(cx)}' cy='${f1(cy)}' r='${f1(r)}'/>`;
+  const svgUrl = (vb, body) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='${vb}'>${body}</svg>`)}")`;
+  function cog(cx, cy, ro, ri, n) {   // a gear's outline with n teeth
+    const pts = [];
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * 2 * Math.PI, w = Math.PI / n;
+      pts.push(P(cx, cy, ri, a - w * 0.62), P(cx, cy, ro, a - w * 0.36), P(cx, cy, ro, a + w * 0.36), P(cx, cy, ri, a + w * 0.62));
+    }
+    return pth(poly(pts));
+  }
+  function flake(cx, cy, r) {   // six arms, each with a pair of branches
+    let d = "";
+    for (let k = 0; k < 6; k++) {
+      const a = (k * Math.PI) / 3 - Math.PI / 2, [x, y] = P(cx, cy, r, a), [bx, by] = P(cx, cy, r * 0.56, a);
+      d += `M${cx} ${cy}L${f1(x)} ${f1(y)}`;
+      for (const s of [-1, 1]) { const [ex, ey] = P(bx, by, r * 0.34, a + s * 0.8); d += `M${f1(bx)} ${f1(by)}L${f1(ex)} ${f1(ey)}`; }
+    }
+    return pth(d);
+  }
+  const rays = (cx, cy, r0, r1, n, rot = 0) => pth(Array.from({ length: n }, (_, k) => {
+    const a = rot + (k * 2 * Math.PI) / n, [x0, y0] = P(cx, cy, r0, a), [x1, y1] = P(cx, cy, r1, a);
+    return `M${f1(x0)} ${f1(y0)}L${f1(x1)} ${f1(y1)}`;
+  }).join(""));
+  const wavy = (cx, cy, r, amp, lobes) => pth(poly(Array.from({ length: 72 }, (_, k) => {
+    const a = (k / 72) * 2 * Math.PI;
+    return P(cx, cy, r + amp * Math.sin(lobes * a), a);
+  })));
+  const star4 = (cx, cy, r, w) => pth(poly([[cx, cy - r], [cx + w, cy - w], [cx + r, cy], [cx + w, cy + w], [cx, cy + r], [cx - w, cy + w], [cx - r, cy], [cx - w, cy - w]]));
+  // the click ring (48 x 48, its centre at 24, 24)
+  const RING = {
+    hextech: pth(poly(ngon(24, 24, 18, 6))) + pth("M24 15.5L30.5 24L24 32.5L17.5 24Z"),
+    piltover: cog(24, 24, 19, 15, 10) + circ(24, 24, 6),
+    zaun: pth(poly(ngon(24, 24, 13, 6, 0))) + ngon(24, 24, 13, 6, 0).map(([x, y]) => circ(x, y, 3.2)).join("") + circ(24, 24, 5.5),
+    noxus: pth("M9 35L27 7M16 41L36 11M24 44L41 19"),
+    demacia: rays(24, 24, 6, 22, 4, -Math.PI / 2) + rays(24, 24, 7, 14, 4, -Math.PI / 4) + pth("M24 19L29 24L24 29L19 24Z"),
+    freljord: flake(24, 24, 20),
+    ionia: Array.from({ length: 5 }, (_, k) => `<ellipse cx='24' cy='13.5' rx='5' ry='9.5' transform='rotate(${k * 72} 24 24)'/>`).join("") + circ(24, 24, 2.4),
+    shurima: circ(24, 24, 8) + rays(24, 24, 12, 20, 12) + circ(24, 24, 3),
+    targon: star4(24, 24, 21, 3.4) + circ(24, 24, 7.5),
+    shadowisles: wavy(24, 24, 15, 2.6, 5) + wavy(24, 24, 8.5, 1.6, 4),
+    bilgewater: "<ellipse cx='24' cy='24' rx='21' ry='8.5'/><ellipse cx='24' cy='24' rx='11.5' ry='4.6'/>",
+    bandle: pth(poly(Array.from({ length: 16 }, (_, k) => P(24, 24, k % 2 ? 11 : 21, -Math.PI / 2 + (k * Math.PI) / 8)))),
+    ixtal: pth(poly(ngon(24, 25, 19, 3))) + pth(poly(ngon(24, 23, 9, 3, Math.PI / 2))),
+    void: pth("M3 24Q24 4 45 24Q24 44 3 24Z") + pth("M24 14Q28.5 24 24 34Q19.5 24 24 14Z"),
+  };
+  // the bits a click throws off (12 x 12, filled)
+  const BIT = {
+    diamond: pth("M6 0L12 6L6 12L0 6Z"),
+    shard: pth("M6 0L8.2 6L6 12L3.8 6Z"),
+    twinkle: pth("M6 0L7.1 4.9L12 6L7.1 7.1L6 12L4.9 7.1L0 6L4.9 4.9Z"),
+    ring: "<circle cx='6' cy='6' r='4.4' fill='none' stroke='#fff' stroke-width='1.5'/>" + circ(4.5, 4.4, 1.1),
+    ember: pth("M6 0C8.7 3.7 10.6 6.4 10.6 8.2A4.6 4.6 0 0 1 1.4 8.2C1.4 6.4 3.3 3.7 6 0Z"),
+    ray: pth("M0 5H12V7H0Z"),
+    petal: "<ellipse cx='6' cy='6' rx='5.7' ry='3.1'/>",
+    rect: pth("M1 3.6H11V8.4H1Z"),
+    leaf: pth("M6 0C10.2 3 10.2 9 6 12C1.8 9 1.8 3 6 0Z"),
+  };
+  // how each region's click moves. ring: out (opens and turns), in (closes on the point), slash, bloom, twinkle,
+  // ripple, pop. move: polar (straight out), swirl (out on a curve), rise, fall (up, then down), drift (blown
+  // sideways), in (pulled into the point). bit "soft": a round glow instead of a shape.
+  // size: a bit's width and height in px (vary: how much bigger or smaller each one may be); ringCol: the ring's
+  // colour when it isn't the accent; rings: 2 for a second ring just after the first.
+  const SIG = {
+    hextech: { ring: "out", spin: 30, bit: "diamond", n: 6, move: "polar", r: [26, 38], size: [5, 5], vary: 0.2, cols: ["energy-hi", "accent-hi"], glow: "energy" },
+    piltover: { ring: "out", spin: 72, bit: "twinkle", n: 6, move: "polar", r: [24, 36], size: [8, 8], vary: 0.3, cols: ["accent-hi", "energy"], glow: "accent" },
+    zaun: { ring: "out", spin: -24, bit: "ring", n: 7, move: "rise", spread: 26, up: [34, 60], size: [7, 7], vary: 0.35, cols: ["accent", "energy", "accent-hi"], glow: "accent" },
+    noxus: { ring: "slash", bit: "ember", n: 8, move: "rise", spread: 30, up: [30, 58], size: [4, 6], vary: 0.35, cols: ["energy", "accent", "energy-hi"], glow: "accent" },
+    demacia: { ring: "out", spin: 22.5, bit: "ray", n: 8, move: "polar", orient: true, r: [30, 42], size: [13, 3], vary: 0.2, cols: ["accent-hi", "white"], glow: "accent-hi" },
+    freljord: { ring: "out", spin: 60, bit: "shard", n: 6, move: "polar", orient: true, r: [26, 40], size: [6, 11], vary: 0.25, cols: ["white", "energy-hi"], glow: "energy-hi" },
+    ionia: { ring: "bloom", spin: 72, bit: "petal", n: 6, move: "swirl", sweep: 120, r: [30, 42], size: [10, 6], vary: 0.2, cols: ["accent", "accent-hi", "energy"], glow: "accent" },
+    shurima: { ring: "out", spin: 30, bit: "soft", n: 10, move: "drift", r: [20, 34], drift: 26, size: [5, 5], vary: 0.35, cols: ["accent-hi", "accent"], glow: "accent" },
+    targon: { ring: "twinkle", spin: 45, bit: "twinkle", n: 5, move: "polar", r: [24, 42], size: [10, 10], vary: 0.4, cols: ["white", "accent-hi", "energy"], glow: "accent-hi" },
+    shadowisles: { ring: "in", spin: -50, bit: "soft", n: 5, move: "rise", spread: 20, up: [26, 46], size: [16, 16], vary: 0.3, cols: ["accent", "energy"], glow: "accent" },
+    bilgewater: { ring: "ripple", rings: 2, ringCol: "energy", bit: "ember", n: 6, move: "fall", spread: 30, up: [16, 28], fall: [20, 34], size: [5, 7], vary: 0.25, cols: ["energy", "energy-hi"], glow: "energy" },
+    bandle: { ring: "pop", spin: 22.5, bit: "rect", n: 11, move: "fall", spread: 44, up: [22, 42], fall: [14, 32], size: [7, 4], vary: 0.2, cols: ["accent", "energy", "accent-hi", "energy-hi"], glow: "accent-hi", spinBits: 540 },
+    ixtal: { ring: "out", spin: 120, bit: "leaf", n: 5, move: "swirl", sweep: -140, r: [28, 40], size: [9, 11], vary: 0.2, cols: ["accent", "energy", "accent-hi"], glow: "accent" },
+    void: { ring: "in", spin: 90, bit: "soft", n: 9, move: "in", r: [36, 50], size: [6, 6], vary: 0.35, cols: ["accent", "energy", "accent-hi"], glow: "energy" },
+  };
+  // the cards' top-left corner ornament (32 x 32; the top-right one is its mirror image). A = the accent colour,
+  // E = the energy colour.
+  const ORN = {
+    hextech: (A, E) => `<path d='M1.5 24V7L7 1.5H24' stroke='${A}' stroke-width='1.6'/><path d='M6 16V9.5L9.5 6H16' stroke='${E}' stroke-width='1.1'/>${`<path d='M4 4L7.5 4L4 7.5Z' fill='${A}'/>`}`,
+    piltover: (A, E) => `<path d='M1.5 26V1.5H26' stroke='${A}' stroke-width='1.6'/><path d='M6 22V14H10V10H14V6H22' stroke='${A}' stroke-width='1.1'/><circle cx='5.5' cy='5.5' r='1.6' fill='${E}'/>`,
+    zaun: (A, E) => `<path d='M1.5 28V12A10.5 10.5 0 0 1 12 1.5H28' stroke='${A}' stroke-width='1.5'/><path d='M7 28V12A5 5 0 0 1 12 7H28' stroke='${A}' stroke-width='1.1'/><path d='M18 0.5V8M0.5 18H8' stroke='${E}' stroke-width='1.6'/><circle cx='4.3' cy='30' r='1.4' fill='${E}'/>`,
+    noxus: (A, E) => `<path d='M1.5 26V1.5H26' stroke='${A}' stroke-width='1.6'/><path d='M1.5 1.5L13 5L5 13Z' fill='${A}'/><path d='M12 1.5L15 5L18 1.5M1.5 12L5 15L1.5 18' stroke='${E}' stroke-width='1.1'/>`,
+    demacia: (A, E) => `<path d='M2 28C2 13 13 2 28 2' stroke='${A}' stroke-width='1.6'/><path d='M7 27C8 16 16 8 27 7' stroke='${A}' stroke-width='1'/><path d='M11 25C12 18 18 12 25 11' stroke='${E}' stroke-width='.9'/><path d='M5 2L7 5L5 8L3 5Z' fill='${A}'/>`,
+    freljord: (A, E) => `<path d='M1.5 1.5H30M1.5 1.5V24' stroke='${A}' stroke-width='1.5'/><path d='M5 1.5L6.6 10L8.2 1.5M11.5 1.5L12.6 6.5L13.7 1.5M17.5 1.5L19 13L20.5 1.5M24.5 1.5L25.4 6L26.3 1.5M1.5 7L8 8.6L1.5 10.2M1.5 14.5L5.5 15.5L1.5 16.5' fill='${E}' fill-opacity='.35' stroke='${E}' stroke-width='.8'/>`,
+    ionia: (A, E) => `<path d='M1.5 22C1.5 9 9 1.5 22 1.5C11 4.5 5 10 3.5 22Z' fill='${A}' fill-opacity='.85'/><ellipse cx='11' cy='11' rx='2.2' ry='4.2' transform='rotate(-45 11 11)' fill='${E}' fill-opacity='.8'/>`,
+    shurima: (A, E) => `<path d='M1.5 1.5H11A9.5 9.5 0 0 1 1.5 11Z' fill='${A}' fill-opacity='.85'/>${rays(1.5, 1.5, 14, 23, 16).replace("<path", `<path stroke='${A}' stroke-width='1.2'`)}<path d='M1.5 1.5H30M1.5 1.5V30' stroke='${E}' stroke-width='.8' stroke-opacity='.7'/>`,
+    targon: (A, E) => `<path d='M1.5 20V1.5H20' stroke='${A}' stroke-width='1.2' stroke-opacity='.8'/><path d='M8 8L19 5L27 10' stroke='${E}' stroke-width='.8' stroke-opacity='.8'/>${star4(8, 8, 6, 1.2).replace("<path", `<path fill='${A}'`)}<circle cx='19' cy='5' r='1.3' fill='${E}'/><circle cx='27' cy='10' r='1' fill='${E}'/>`,
+    shadowisles: (A, E) => `<path d='M1.5 1.5H26M1.5 1.5V26' stroke='${A}' stroke-width='1.1' stroke-opacity='.7'/><rect x='3' y='-.2' width='8' height='3.6' rx='1.8' stroke='${A}' stroke-width='1.2'/><rect x='9.5' y='.4' width='6' height='2.4' rx='1.2' stroke='${E}' stroke-width='1'/><rect x='-.2' y='3' width='3.6' height='8' rx='1.8' stroke='${A}' stroke-width='1.2'/><rect x='.4' y='9.5' width='2.4' height='6' rx='1.2' stroke='${E}' stroke-width='1'/>`,
+    bilgewater: (A, E) => `<path d='M1.5 28V1.5H28' stroke='${A}' stroke-width='2.6' stroke-dasharray='2.2 1.4'/><path d='M8 6V14M5 9H11M4.5 12.5C5.5 15 7 16 8 16S10.5 15 11.5 12.5' stroke='${E}' stroke-width='1.1'/>`,
+    bandle: (A, E) => `<path d='M1.5 20A18.5 18.5 0 0 1 20 1.5' stroke='${A}' stroke-width='1.8' stroke-linecap='round'/><circle cx='7.5' cy='7.5' r='2.4' fill='${E}'/><circle cx='14' cy='4.2' r='1.4' fill='${A}'/><circle cx='4.2' cy='14' r='1.4' fill='${A}'/>`,
+    ixtal: (A, E) => `<path d='M1.5 30C1.5 14 14 1.5 30 1.5' stroke='${A}' stroke-width='1.4'/><path d='M7 15C3 12 3.5 7.5 7.5 6C9 10 9.5 12.5 7 15Z' fill='${E}' fill-opacity='.85'/><path d='M15 7C12 3 7.5 3.5 6 7.5C10 9 12.5 9.5 15 7Z' fill='${A}' fill-opacity='.85'/>`,
+    void: (A, E) => `<path d='M1.5 26C1.5 12 4.5 5 11 2.5C7 7 6 13 9 18C10.5 11 14 6.5 22 3.5' stroke='${A}' stroke-width='1.4'/><circle cx='9' cy='18' r='1.6' fill='${E}'/><circle cx='22' cy='3.5' r='1.2' fill='${E}'/>`,
+  };
+  // the faint pattern over the page: [tile width, tile height, drawing] (A = the accent colour)
+  const hexTile = (r) => {   // a honeycomb (pointy-top hexagons)
+    const w = Math.sqrt(3) * r, h = 3 * r;
+    return [w, h, [[0, 0], [w, 0], [w / 2, 1.5 * r], [0, h], [w, h]].map(([x, y]) => pth(poly(ngon(x, y, r, 6)))).join("")];
+  };
+  const PAT = {
+    hextech: () => hexTile(16),
+    piltover: () => [36, 18, pth("M0 18A18 18 0 0 1 36 18M6 18A12 12 0 0 1 30 18M12 18A6 6 0 0 1 24 18M22.9 13.1L30 6M18 11V1M13.1 13.1L6 6")],
+    zaun: () => [28, 28, pth("M-7 7L7 -7M0 28L28 0M21 35L35 21") + circ(14, 14, 2.4) + circ(0, 0, 1.4) + circ(28, 28, 1.4)],
+    noxus: () => [24, 14, pth("M0 2L12 10L24 2")],
+    demacia: () => [26, 26, pth("M0 0L26 26M26 0L0 26") + star4(13, 13, 4, 0.9) + star4(0, 0, 3, 0.7) + star4(26, 26, 3, 0.7) + star4(26, 0, 3, 0.7) + star4(0, 26, 3, 0.7)],
+    freljord: () => [64, 64, flake(16, 16, 6) + flake(48, 44, 4.5) + circ(40, 14, 0.8) + circ(12, 50, 0.8)],
+    ionia: () => [32, 16, [16, 0, 32].map((x) => [15.5, 11, 6.5].map((r) => `<circle cx='${x}' cy='${x === 16 ? 16 : 8}' r='${r}'/>`).join("")).join("")],
+    shurima: () => [24, 18, pth("M0 13L6 5L12 13L18 5L24 13") + circ(6, 15.5, 1) + circ(18, 15.5, 1)],
+    targon: () => [90, 90, pth("M14 20L38 12L52 30") + [[14, 20, 1.6], [38, 12, 1.1], [52, 30, 1.4], [70, 62, 1.2], [24, 70, 0.9], [80, 18, 0.8], [58, 80, 1]].map(([x, y, r]) => circ(x, y, r)).join("") + star4(70, 62, 5, 0.9)],
+    shadowisles: () => [56, 28, pth("M0 12C9 3 19 3 28 12S47 21 56 12M0 24C9 18 19 18 28 24S47 30 56 24")],
+    bilgewater: () => [32, 16, pth("M0 10Q8 3 16 10T32 10")],
+    bandle: () => [26, 26, circ(6.5, 6.5, 2.2) + circ(19.5, 19.5, 1.5)],
+    ixtal: () => [30, 30, pth("M8 3C13 6 13 12 8 15C3 12 3 6 8 3ZM22 15C27 18 27 24 22 27C17 24 17 18 22 15Z")],
+    void: () => [48, 48, circ(12, 14, 8) + circ(34, 30, 6) + circ(30, 8, 3.5) + circ(10, 38, 4.5) + circ(44, 46, 3)],
+  };
+  // (ornaments and patterns are lines: they're drawn with the theme's colours baked in)
+  const strokeSvg = (vb, body, attrs) => svgUrl(vb, `<g fill='none' stroke-linecap='round' stroke-linejoin='round' ${attrs}>${body}</g>`);
+  function identityVars(t) {
+    const c = t.c, A = c.accent, E = c.energy;
+    const [pw, ph, pat] = (PAT[t.id] || PAT.hextech)();
+    const orn = (ORN[t.id] || ORN.hextech)(A, E);
+    const ornL = strokeSvg("0 0 32 32", orn, "");
+    const ornR = strokeSvg("0 0 32 32", `<g transform='translate(32 0) scale(-1 1)'>${orn}</g>`, "");
+    const mask = (body, w) => svgUrl("0 0 24 24", `<g fill='none' stroke='#fff' stroke-width='${w}' stroke-linejoin='round' stroke-linecap='round'>${body}</g>`);
+    return {
+      "--glyph": mask(CREST[t.id] || CREST.hextech, 2.3),
+      "--crest-wm": `${svgUrl("0 0 24 24", `<g fill='none' stroke='${A}' stroke-opacity='.3' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'>${CREST[t.id] || CREST.hextech}</g>`)} right 12px center / 46px 46px no-repeat`,
+      "--card-orn": `${ornL} left top / 30px 30px no-repeat, ${ornR} right top / 30px 30px no-repeat`,
+      "--pattern": `${strokeSvg(`0 0 ${f1(pw)} ${f1(ph)}`, pat, `stroke='${A}' stroke-opacity='.075' stroke-width='1'`)} 0 0 / ${f1(pw)}px ${f1(ph)}px repeat`,
+      "--sig-ring": svgUrl("0 0 48 48", `<g fill='none' stroke='#fff' stroke-linecap='round' stroke-linejoin='round'><g stroke-width='6.5' stroke-opacity='.22'>${RING[t.id] || RING.hextech}</g><g stroke-width='2.2'>${RING[t.id] || RING.hextech}</g></g>`),
+    };
+  }
+
   // ------------------------------------------------------------------ colours
   const parse = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
   const toHex = (c) => `#${c.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("")}`;
@@ -136,6 +284,7 @@
     for (const k of applied) root.style.removeProperty(k);
     applied = [];
     const v = t.id === "hextech" ? {} : varsFor(t);   // (Hextech is the stylesheet's own colours)
+    Object.assign(v, identityVars(t));   // (every region, Hextech too: its crest, ornaments, pattern and click)
     v["--art"] = `url("${SPLASH(t.art)}")`;
     v["--art-pos"] = t.pos;
     for (const [k, val] of Object.entries(v)) { root.style.setProperty(k, val); applied.push(k); }
@@ -147,6 +296,7 @@
     ambient.theme(t.id);
     document.querySelectorAll("[data-theme-btn]").forEach(paintButton);
     document.querySelectorAll(".th-tile").forEach((el) => el.classList.toggle("on", el.dataset.theme === t.id));
+    document.dispatchEvent(new CustomEvent("acp-theme", { detail: { id: t.id } }));   // (music.js follows)
   }
   function apply(id, opts = {}) {
     const t = BY_ID[id] || BY_ID.hextech;
@@ -161,7 +311,9 @@
     if (!opts.fade || !document.body) {
       pending = null;
       root.classList.remove("theme-swap");
-      return setVars(t);
+      setVars(t);
+      if (opts.announce) announce(t);
+      return;
     }
     // get the new picture ready first (downloaded and decoded, so the switch itself is one quick frame)
     pending = t.id;
@@ -173,7 +325,7 @@
       Promise.race([ready, late]).then(() => {
         if (pending !== t.id) return;   // another theme was picked meanwhile
         pending = null;
-        portal(t, opts.at);
+        portal(t, opts.at, opts.announce);
       });
       return;
     }
@@ -184,6 +336,7 @@
       if (pending !== t.id) return;   // another theme was picked meanwhile
       pending = null;
       setVars(t);
+      if (opts.announce) announce(t);
       requestAnimationFrame(() => root.classList.remove("theme-swap"));
     });
   }
@@ -193,15 +346,132 @@
   // browser's own cross-fade for this). Without view transitions it's the fade above. The circle opens fast and
   // slows at the corners, so it answers the click at once (a slow start, 10% open after a quarter of a second,
   // felt like lag), and it's short: while it plays the browser takes no clicks on the page.
-  function portal(t, { x, y }) {
+  function portal(t, { x, y }, say) {
     const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
     let vt;
-    try { vt = document.startViewTransition(() => setVars(t)); } catch (e) { return setVars(t); }
+    try { vt = document.startViewTransition(() => setVars(t)); } catch (e) { setVars(t); if (say) announce(t); return; }
     vt.ready.then(() => {
       root.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
         { duration: 650, easing: "cubic-bezier(.25, .7, .3, 1)", pseudoElement: "::view-transition-new(root)" });
       ambient.cast(x, y, 1.6);
+      if (say) announce(t);   // (inside the new look: the circle uncovers it as it opens)
     }).catch(() => {});
+  }
+  // ------------------------------------------------------------------- a click, in the region's own way
+  // fx.js calls this where you click a button, a suggestion, a champion or a switch (never with Calm effects):
+  // the region's ring opens (or closes) there and its bits fly the way that region moves. Only transform and
+  // opacity animate, so it never makes the page lag. tone: "teal" for the main actions (the region's second
+  // colour leads), "red" for remove and ban (red, whatever the region).
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const COL = (k, a = 1) => (k === "white" ? `rgba(255, 255, 255, ${a})` : `rgba(var(--${k}-rgb), ${a})`);
+  const SWAP = { accent: "energy", energy: "accent", "accent-hi": "energy-hi", "energy-hi": "accent-hi", white: "white" };
+  const RED = { accent: "232, 64, 87", energy: "232, 64, 87", "accent-hi": "255, 214, 220", "energy-hi": "255, 214, 220", white: "255, 214, 220" };
+  const BIT_URL = Object.fromEntries(Object.entries(BIT).map(([k, v]) => [k, svgUrl("0 0 12 12", `<g fill='#fff'>${v}</g>`)]));
+  const EASE_OUT = "cubic-bezier(.16, .84, .3, 1)";
+  function ringFrames(s) {
+    const R = s.spin || 0;
+    switch (s.ring) {
+      case "in": return [{ transform: `scale(1.7) rotate(${-R}deg)`, opacity: 0 }, { transform: `scale(1.1) rotate(${-R / 2}deg)`, opacity: 0.95, offset: 0.35 }, { transform: "scale(.15) rotate(0deg)", opacity: 0 }];
+      case "slash": return [{ transform: "translate(-9px, 9px) scale(.55)", opacity: 0 }, { transform: "translate(0, 0) scale(1.12)", opacity: 1, offset: 0.18 }, { transform: "translate(3px, -3px) scale(1.3)", opacity: 0 }];
+      case "bloom": return [{ transform: "scale(.2) rotate(-40deg)", opacity: 0.3 }, { transform: `scale(1.08) rotate(${R * 0.3}deg)`, opacity: 1, offset: 0.45 }, { transform: `scale(1.3) rotate(${R * 0.5}deg)`, opacity: 0 }];
+      case "twinkle": return [{ transform: "scale(.2)", opacity: 0 }, { transform: `scale(1.2) rotate(${R / 2}deg)`, opacity: 1, offset: 0.3 }, { transform: `scale(.85) rotate(${R * 0.75}deg)`, opacity: 0.75, offset: 0.55 }, { transform: `scale(1.45) rotate(${R}deg)`, opacity: 0 }];
+      case "ripple": return [{ transform: "scale(.2)", opacity: 0.95 }, { transform: "scale(1.55, 1.4)", opacity: 0 }];
+      case "pop": return [{ transform: "scale(.15)", opacity: 1 }, { transform: `scale(1.25) rotate(${R}deg)`, opacity: 1, offset: 0.35 }, { transform: `scale(1.1) rotate(${R}deg)`, opacity: 0 }];
+      default: return [{ transform: "scale(.25) rotate(0deg)", opacity: 0.95 }, { transform: `scale(1.35) rotate(${R}deg)`, opacity: 0 }];
+    }
+  }
+  function bitFrames(s, i) {
+    const a = (i / s.n) * 2 * Math.PI - Math.PI / 2 + rand(-0.3, 0.3), R = rand(...(s.r || [24, 36]));
+    const deg = (x) => (x * 180) / Math.PI;
+    const r0 = s.orient ? deg(a) + (s.size[1] > s.size[0] ? 90 : 0) : rand(0, 360), spin = s.spinBits ? rand(-s.spinBits, s.spinBits) : rand(-90, 90);
+    const T = (x, y, r, k) => `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${r.toFixed(0)}deg) scale(${k})`;
+    const cx = Math.cos(a), cy = Math.sin(a);
+    switch (s.move) {
+      case "swirl": {
+        const sw = (s.sweep * Math.PI) / 180;
+        return [[0, 0.2, 1], [0.5, 0.62, 1], [1, 1, 0.5]].map(([f, k, sc]) => {
+          const aa = a + sw * f, rr = 4 + (R - 4) * (f ? k : 0);
+          return { transform: T(Math.cos(aa) * rr, Math.sin(aa) * rr, r0 + deg(aa - a) + spin * f, sc), opacity: f === 1 ? 0 : 1 };
+        });
+      }
+      case "rise": {
+        const dx = rand(-s.spread, s.spread), up = rand(...s.up);
+        return [{ transform: T(dx * 0.15, -4, r0, 1), opacity: 1 }, { transform: T(dx * 0.7, -up * 0.5, r0 + spin * 0.3, 0.9), opacity: 0.9, offset: 0.45 },
+          { transform: T(dx, -up, r0 + spin * 0.5, 0.4), opacity: 0 }];
+      }
+      case "fall": {   // thrown up, then falling (each half with its own easing)
+        const dx = rand(-s.spread, s.spread), up = rand(...s.up), dn = rand(...s.fall);
+        return [{ transform: T(0, 0, r0, 1), opacity: 1, easing: "cubic-bezier(.2, .8, .4, 1)" },
+          { transform: T(dx * 0.5, -up, r0 + spin * 0.4, 1), opacity: 1, offset: 0.38, easing: "cubic-bezier(.5, 0, .9, .6)" },
+          { transform: T(dx, dn, r0 + spin, 0.7), opacity: 0 }];
+      }
+      case "drift": {   // blown sideways, like sand
+        return [{ transform: T(0, 0, 0, 1), opacity: 1 }, { transform: T(cx * R * 0.7 + s.drift * 0.3, cy * R * 0.5, 0, 1), opacity: 0.9, offset: 0.4 },
+          { transform: T(cx * R + s.drift, cy * R * 0.7 + 6, 0, 0.6), opacity: 0 }];
+      }
+      case "in":   // pulled into the point
+        return [{ transform: T(cx * R, cy * R, 0, 1), opacity: 0 }, { transform: T(cx * R * 0.7, cy * R * 0.7, 0, 1), opacity: 1, offset: 0.25 },
+          { transform: T(0, 0, 0, 0.3), opacity: 0 }];
+      default:   // polar: straight out
+        return [{ transform: T(cx * 4, cy * 4, r0, 1), opacity: 1 }, { transform: T(cx * R, cy * R, r0 + (s.orient ? 0 : spin), 0.35), opacity: 0 }];
+    }
+  }
+  function spark(x, y, tone = "") {
+    if (!document.body) return;
+    const s = SIG[current] || SIG.hextech;
+    const col = (k, a = 1) => (tone === "red" ? `rgba(${RED[k]}, ${a})` : COL(tone === "teal" ? SWAP[k] : k, a));
+    const box = document.createElement("span");
+    box.className = "sig";
+    box.setAttribute("aria-hidden", "true");
+    box.style.left = `${x}px`;
+    box.style.top = `${y}px`;
+    const flash = document.createElement("b");
+    flash.className = "sig-flash";
+    flash.style.background = `radial-gradient(circle, ${col(s.glow, 0.55)}, ${col(s.glow, 0)} 68%)`;
+    box.append(flash);
+    const rings = [];
+    for (let k = 0; k < (s.rings || 1); k++) {
+      const ring = document.createElement("b");
+      ring.className = "sig-ring";
+      ring.style.background = col(s.ringCol || "accent", 0.95);
+      box.append(ring);
+      rings.push(ring);
+    }
+    const bits = [];
+    for (let i = 0; i < s.n; i++) {
+      const b = document.createElement("i"), k = 1 + rand(-1, 1) * (s.vary || 0);
+      const w = s.size[0] * k, h = s.size[1] * k, c = s.cols[i % s.cols.length];
+      b.style.cssText = `width:${w.toFixed(1)}px;height:${h.toFixed(1)}px;margin:${(-h / 2).toFixed(1)}px 0 0 ${(-w / 2).toFixed(1)}px`;
+      if (s.bit === "soft") { b.className = "soft"; b.style.background = `radial-gradient(circle, ${col(c, 0.95)}, ${col(c, 0)} 70%)`; }
+      else { b.style.background = col(c, 1); b.style.setProperty("--m", BIT_URL[s.bit]); }
+      box.append(b);
+      bits.push(b);
+    }
+    document.body.appendChild(box);
+    flash.animate([{ transform: "scale(.3)", opacity: 0.9 }, { transform: "scale(1.3)", opacity: 0 }], { duration: 360, easing: EASE_OUT, fill: "forwards" });
+    rings.forEach((r, k) => r.animate(ringFrames(s), { duration: s.ring === "in" ? 560 : 620, delay: k * 140, easing: EASE_OUT, fill: "both" }));
+    bits.forEach((b, i) => b.animate(bitFrames(s, i), { duration: rand(...({ rise: [700, 1000], fall: [760, 1000], drift: [700, 950], in: [480, 640] }[s.move] || [560, 820])),
+      easing: s.move === "fall" ? "linear" : EASE_OUT, fill: "forwards" }));
+    setTimeout(() => box.remove(), 1200);
+  }
+  // A region picked in the picker: its crest, name and motto, large in the middle of the screen for a moment
+  // (with Calm effects it only fades). Nothing can be clicked on it, and it never waits for anything.
+  let announced = null;
+  function announce(t) {
+    if (!document.body || document.hidden) return;
+    announced?.remove();
+    const el = document.createElement("div");
+    el.className = "th-announce";
+    el.setAttribute("aria-hidden", "true");
+    el.innerHTML = `${crest(t.id, "ta-crest")}<span class="ta-name">${t.name}</span><span class="ta-tag">${t.tag.split(" · ")[0]}</span>`;
+    document.body.append(el);
+    announced = el;
+    const kf = fxMode() === "full"
+      ? [{ opacity: 0, transform: "translate(-50%, -50%) scale(.82)" }, { opacity: 1, transform: "translate(-50%, -50%) scale(1)", offset: 0.2 },
+        { opacity: 1, transform: "translate(-50%, -50%) scale(1.03)", offset: 0.72 }, { opacity: 0, transform: "translate(-50%, -50%) scale(1.1)" }]
+      : [{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 1, offset: 0.72 }, { opacity: 0 }];
+    el.animate(kf, { duration: 1600, easing: "cubic-bezier(.2, .7, .3, 1)", fill: "forwards" }).finished
+      .then(() => { el.remove(); if (announced === el) announced = null; }).catch(() => {});
   }
   function fromServer(p) {   // the board, the tracker or your phone picked a theme: follow it here
     const id = typeof p === "string" ? p : p?.theme;
@@ -313,11 +583,12 @@
   function setFx(mode) { fxPref = mode; writeLS(FX_KEY, mode); writeLS(HINT_KEY, "1"); applyFx(); }
   function setParticles(on) { partsOn = !!on; writeLS(PARTS_KEY, on ? "on" : "off"); ambient.restart(); paintFx(); }
   osCalm.addEventListener?.("change", () => { if (fxPref === "auto") applyFx(); });
-  function setInGame(on) {   // (app.js: your game is running) particles and the art turns rest until it ends
+  function setInGame(on) {   // (app.js: your game is running) particles, the art turns and the music rest until it ends
     if (root.classList.contains("in-game") === !!on) return;
     root.classList.toggle("in-game", !!on);
     ambient.restart();
     if (on) clearTimeout(artTimer); else scheduleArt();
+    document.dispatchEvent(new CustomEvent("acp-ingame", { detail: { on: !!on } }));
   }
 
   // ------------------------------------------------------------------------------- region particles
@@ -745,7 +1016,7 @@
         if (tile) {   // (the portal opens from where you clicked; from the keyboard, from the tile's middle)
           const b = tile.getBoundingClientRect();
           const at = e.detail ? { x: e.clientX, y: e.clientY } : { x: b.left + b.width / 2, y: b.top + b.height / 2 };
-          return apply(tile.dataset.theme, { fade: true, share: true, at });
+          return apply(tile.dataset.theme, { fade: true, share: true, at, announce: true });
         }
         const fx = e.target.closest("[data-fx]");
         if (fx) return setFx(fx.dataset.fx);
@@ -777,7 +1048,7 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wire);
   else wire();
 
-  window.ACPTheme = { THEMES, apply, fromServer, openPicker, current: () => current, crest, nextArt };
+  window.ACPTheme = { THEMES, apply, fromServer, openPicker, current: () => current, crest, nextArt, spark };
   // effects for the pages: is everything allowed to move, light thrown from a point, your game running
   window.ACPFx = { full: () => fxMode() === "full", mode: () => fxPref, set: setFx, particles: setParticles,
     burst: (x, y, o) => ambient.burst(x, y, o), cast: (x, y, k) => ambient.cast(x, y, k), setInGame };
