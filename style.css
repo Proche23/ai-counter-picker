@@ -632,14 +632,19 @@ button.mini.del:hover { color: #ffd6dc; box-shadow: inset 0 0 0 1px rgba(var(--b
 .wb-blue, .wb-red { position: relative; overflow: hidden; transition: width .8s cubic-bezier(.16, 1, .3, 1); }
 .wb-blue { background: linear-gradient(90deg, var(--blue-dk), var(--blue)); }
 .wb-red { background: linear-gradient(90deg, var(--red), var(--red-dk)); }
-.wb-blue::after, .wb-red::after {   /* the flow: soft bands of light moving toward the favoured team's end */
-  content: ""; position: absolute; inset: 0; opacity: 0; transition: opacity .5s var(--ease);
+/* the flow: soft bands of light moving toward the favoured team's end. The strip is one band (140px) longer
+   than the bar and slides by one band, then starts over: the same picture. A slide runs on the graphics card;
+   moving the bands inside the strip instead (background-position) repainted the bar on every frame. */
+.wb-blue::after, .wb-red::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 0; right: 0; opacity: 0; transition: opacity .5s var(--ease);
   background: linear-gradient(90deg, transparent 30%, rgba(255, 255, 255, .3) 50%, transparent 70%) 0 0 / 140px 100% repeat-x;
 }
+.wb-blue::after { right: -140px; }
+.wb-red::after { left: -140px; }
 .meter.lean-B .wb-blue::after { opacity: 1; animation: flow-l var(--flow, 2.4s) linear infinite; }
 .meter.lean-R .wb-red::after { opacity: 1; animation: flow-r var(--flow, 2.4s) linear infinite; }
-@keyframes flow-l { to { background-position: -140px 0; } }
-@keyframes flow-r { to { background-position: 140px 0; } }
+@keyframes flow-l { to { transform: translateX(-140px); } }
+@keyframes flow-r { to { transform: translateX(140px); } }
 .wb-seam { position: absolute; top: -6px; bottom: -6px; left: var(--seam, 50%); z-index: 1; width: 2px; margin-left: -1px; pointer-events: none;
   background: var(--accent-hi); box-shadow: 0 0 8px rgba(var(--accent-glint-rgb), .9), 0 0 22px rgba(var(--accent-rgb), .7);
   transition: left .8s cubic-bezier(.16, 1, .3, 1); }
@@ -918,7 +923,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10
 @media (max-width: 900px) {
   .board { grid-template-columns: 1fr 1fr; }
   .center { grid-column: 1 / -1; order: -1; }
-  .team { position: static; }
+  .team { position: relative; top: 0; }   /* (not sticky; still the frame its glow is placed in) */
   .analysis { grid-template-columns: 1fr; }
   .data { display: none; }
   /* header buttons wrap instead of running off the right edge */
@@ -1207,7 +1212,7 @@ body.phone .seg.mid button { min-width: 36px; }
 body.phone.linked .settings { min-height: 0; }
 body.phone .board { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 10px 12px; }
 body.phone .center { grid-column: 1 / -1; order: -1; }
-body.phone .team { position: static; padding: 8px 7px; }
+body.phone .team { position: relative; top: 0; padding: 8px 7px; }
 body.phone .team-head { gap: 4px; }
 body.phone .side-name { font-size: 14px; letter-spacing: 2px; }
 body.phone .tag { display: none; }
@@ -2360,7 +2365,12 @@ body.mode-stats #nextGameBtn, body.mode-stats header.top .actions > .sep { displ
 }
 
 /* ---------------------------------------------------------------- your team: a faint glow, so you can tell at a glance */
-.team.yours { --yc: 10, 200, 185; box-shadow: var(--shadow), 0 0 0 1px rgba(var(--yc), .35), 0 0 26px -6px rgba(var(--yc), .55);
+.team.yours { --yc: 10, 200, 185; box-shadow: var(--shadow), 0 0 0 1px rgba(var(--yc), .3), 0 0 22px -8px rgba(var(--yc), .45); }
+/* ...that breathes: a brighter glow on top fades in and out. Only its opacity moves, which the graphics card does
+   by itself; animating the column's own shadow repainted the whole column on every frame. (It sits on the column's
+   outer edge: 3px of team colour on top, a 1px border round the rest.) */
+.team.yours::after { content: ""; position: absolute; inset: -3px -1px -1px; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 0 1px rgba(var(--yc), .22), 0 0 30px -4px rgba(var(--yc), .5); opacity: 0;
   animation: yours-breathe 4.5s ease-in-out infinite; }
 .team.red.yours { --yc: 232, 64, 87; }
 .team.yours .side-name { text-shadow: 0 0 10px rgba(var(--yc), .75), 0 0 22px rgba(var(--yc), .4); }
@@ -2368,11 +2378,8 @@ body.mode-stats #nextGameBtn, body.mode-stats header.top .actions > .sep { displ
   font: 700 10px/1.5 Inter, system-ui, sans-serif; letter-spacing: 1.5px; color: rgb(var(--yc)); background: rgba(var(--yc), .1);
   box-shadow: 0 0 10px -2px rgba(var(--yc), .6); }
 .team.red.yours .team-head::after { order: -1; }
-@keyframes yours-breathe {
-  0%, 100% { box-shadow: var(--shadow), 0 0 0 1px rgba(var(--yc), .3), 0 0 22px -8px rgba(var(--yc), .45); }
-  50% { box-shadow: var(--shadow), 0 0 0 1px rgba(var(--yc), .45), 0 0 30px -4px rgba(var(--yc), .65); }
-}
-html.fx-calm .team.yours { animation: none; }
+@keyframes yours-breathe { 50% { opacity: 1; } }
+html.fx-calm .team.yours::after { animation: none; opacity: .5; }
 
 /* ---------------------------------------------------------------- the live win chance is pro odds: say so */
 .lv-odds { display: inline-block; margin: 2px 0 4px; padding: 1px 7px; border: 1px solid rgba(var(--accent-rgb), .45); border-radius: 2px;

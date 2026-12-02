@@ -190,14 +190,16 @@
   // A region picked from its tile (Full effects): the new region opens out from that point like a portal. The
   // browser photographs the page, switches the theme underneath, and the new look grows in a circle from the
   // tile to the far corners while the region's particles burst from its centre (style.css turns off the
-  // browser's own cross-fade for this). Without view transitions it's the fade above.
+  // browser's own cross-fade for this). Without view transitions it's the fade above. The circle opens fast and
+  // slows at the corners, so it answers the click at once (a slow start, 10% open after a quarter of a second,
+  // felt like lag), and it's short: while it plays the browser takes no clicks on the page.
   function portal(t, { x, y }) {
     const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
     let vt;
     try { vt = document.startViewTransition(() => setVars(t)); } catch (e) { return setVars(t); }
     vt.ready.then(() => {
       root.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
-        { duration: 900, easing: "cubic-bezier(.7, 0, .25, 1)", pseudoElement: "::view-transition-new(root)" });
+        { duration: 650, easing: "cubic-bezier(.25, .7, .3, 1)", pseudoElement: "::view-transition-new(root)" });
       ambient.cast(x, y, 1.6);
     }).catch(() => {});
   }
@@ -569,10 +571,14 @@
       }
     }
     const fieldOn = () => partsOn && !document.hidden && !root.classList.contains("in-game");
+    // Drawn on every frame of the screen, up to about 130 a second: a faster screen gets every 2nd or 3rd frame,
+    // on an even beat (144 Hz: 72 a second, 240 Hz: 120). (The old floor of 17 ms between drawings was just over
+    // one frame of a 60 Hz screen, 16.7 ms, so it drew every 2nd frame there, 30 a second, and 40 on a 120 Hz
+    // screen: a cast looked choppy, and its first drawing could come 2 frames after the click.)
     function frame(now) {
       raf = 0;
-      if (now - last < 17) { raf = requestAnimationFrame(frame); return; }   // (about 55 frames a second, even on a fast screen)
-      const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
+      if (now - last < 7.5) { raf = requestAnimationFrame(frame); return; }
+      const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       clock += dt;
       const field = fieldOn() && fxMode() === "full";
@@ -586,16 +592,16 @@
       if (!field) { const keep = parts; parts = []; draw(); parts = keep; } else draw();
       if (field || bursts.length) raf = requestAnimationFrame(frame);
     }
+    function go() { last = performance.now() - 16.7; raf = requestAnimationFrame(frame); }   // (from rest: its first frame draws)
     function restart() {
       if (!cv) return;
       cancelAnimationFrame(raf);
       raf = 0;
       cv.classList.toggle("off", !partsOn);
       if (!fieldOn() && !bursts.length) return;   // (hidden, in game or off: nothing runs)
-      if (!fieldOn()) { last = performance.now(); raf = requestAnimationFrame(frame); return; }
+      if (!fieldOn()) return go();
       if (fxMode() === "calm") { draw(); return; }   // Calm: the same field, holding still
-      last = performance.now();
-      raf = requestAnimationFrame(frame);
+      go();
     }
     function theme(id) {
       preset = PRESETS[id] || PRESETS.hextech;
@@ -645,7 +651,7 @@
         const v = rnd(140, 420);
         bursts.push({ x, y, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v - rnd(40, 160), s: rnd(0.8, 2.2), life: 0, max: rnd(0.7, 1.4), sp });
       }
-      if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
+      if (!raf) go();
     }
     function cast(x, y, k = 1) {   // the region's own burst at (x, y); k scales it (the portal's is bigger)
       if (!cv || !fieldOn() || fxMode() !== "full") return;
@@ -674,7 +680,7 @@
       }
       rings.push({ x, y, k, life: 0, max: kind === "void" ? 0.6 : 0.75, inward: kind === "void" });
       if (casts.length > 240) casts.splice(0, casts.length - 240);
-      if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
+      if (!raf) go();
     }
     return { theme, restart, start, burst, cast };
   })();

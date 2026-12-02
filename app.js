@@ -1667,6 +1667,7 @@ function bindLive() {
     const g = st.gold;
     $("#lvGoldV").textContent = g === 0 ? "even" : `${g > 0 ? "Blue" : "Red"} +${Math.abs(g).toFixed(1)}k`;
     const p = ingameP(st, m, goldOnly), pre = RES.verdict.p_blue;
+    LIVE.p = p;   // (Blue's chance as shown here: the League helper's window shows the same, see helperLive)
     $("#lvP").innerHTML = `<div><span class="lv-side">Blue</span> <span style="color:var(--blue)">${pct1(p)}</span></div>
       <div><span class="lv-side">Red</span> <span style="color:var(--red)">${pct1(1 - p)}</span></div>`;
     const d = p - pre;
@@ -1690,7 +1691,7 @@ function bindLive() {
   upd();
   applyLiveCard();   // a game running in your client: its score goes straight in
 }
-const LIVE = { upd: null, setMode: null, auto: false };
+const LIVE = { upd: null, setMode: null, auto: false, p: null };
 function liveWinCondition(game) {
   if (!game || !["B", "R"].includes(game.my_side)) return "";
   const us = game.my_side;
@@ -1729,7 +1730,7 @@ function applyLiveCard() {
   updateLivePlan();   // the running game's score (from the client) into the live card's controls
   const g = following() ? null : CL.game;
   const head = $("#liveCard h2");
-  if (!$("#live") || !g || !S.follow) { LIVE.auto = false; $("#liveCard").classList.remove("auto"); return; }
+  if (!$("#live") || !g || !S.follow) { LIVE.auto = false; $("#liveCard").classList.remove("auto"); helperLive(null); return; }
   $("#liveCard").classList.add("auto");
   const sum = $("#lvSum");   // the score in one line (the phone shows this instead of the controls)
   if (sum) {
@@ -1747,6 +1748,7 @@ function applyLiveCard() {
   for (const [k] of LIVE_BUFF) set(`#lv_${k}`, st[k] > 0 ? 1 : st[k] < 0 ? -1 : 0);
   if (!LIVE.auto) { LIVE.auto = true; LIVE.setMode?.(false); }   // the full score: the client gives all of it
   else LIVE.upd?.();
+  helperLive(g);   // (the same chance in the League helper's window)
   if (head) head.innerHTML = `Live game <span class="live-badge" title="Read from the game running on this PC every 2 seconds. Gold is the value of the items each team has bought (the game doesn't show the enemy's gold).">from your game · ${fmtClock(g.time)}${mins < 5 ? " (the model starts at 5 min)" : ""}</span>`;
 }
 
@@ -2664,25 +2666,84 @@ function liveBuy(d, player, players) {
   return next ? {item: next, why: "Next unowned item in the sampled build order for this champion and role."} : null;
 }
 
-// The League helper's small window shows your build during the game (the website: the helper's /show, 1.8):
-// the build path's first 6 items with the ones you own, and the next shop target with why. The same build is
-// sent again only every 20 s (the window drops one it hasn't heard about for 2 minutes); none after the game.
-const HI = { sent: "", at: 0 };
-function helperItems(d, player, buy) {
-  if (!window.acpClient?.show || !META) return;
-  let payload = null;
-  if (d && player?.me) {   // (only your own champion: not a teammate's build you clicked to look at)
-    const owned = new Set(player.items || []), id = (n) => String(META.items[n]);
-    const alt = d.build?.alt_build;
-    const route = (alt && alt.keystone === player.runes?.[0] ? alt.items : d.buy_path || []).filter((n) => META.items[n]);
-    payload = { v: VER, champ: d.champ, path: route.slice(0, 6).map((n) => ({ id: id(n), name: n, have: owned.has(id(n)) })),
-                next: buy && META.items[buy.item] ? { id: id(buy.item), name: buy.item, why: buy.why } : null };
-  }
+// The League helper's small window during your game (the website: the helper's /show): your build (1.8) and your
+// team's live win chance (1.9). The same news is sent again only every 20 s (the window drops what it hasn't
+// heard about for 2 minutes); none after the game.
+const HI = { sent: "", at: 0, build: null, live: null };
+function helperSend() {
+  if (!window.acpClient?.show) return;
+  const live = CL.game ? HI.live : null;   // (the win chance only while a game is on: never the last one again after it)
+  const payload = HI.build || live ? { ...(HI.build || {}), live } : null;
   const text = JSON.stringify(payload);
   if (text === HI.sent && (!payload || Date.now() - HI.at < 20000)) return;
   HI.sent = text;
   HI.at = Date.now();
   window.acpClient.show(payload);
+}
+function helperItems(d, player, buy) {   // the build path's first 6 items with the ones you own, and the next shop target with why
+  if (!window.acpClient?.show || !META) return;
+  HI.build = null;
+  if (d && player?.me) {   // (only your own champion: not a teammate's build you clicked to look at)
+    const owned = new Set(player.items || []), id = (n) => String(META.items[n]);
+    const alt = d.build?.alt_build;
+    const route = (alt && alt.keystone === player.runes?.[0] ? alt.items : d.buy_path || []).filter((n) => META.items[n]);
+    HI.build = { v: VER, champ: d.champ, path: route.slice(0, 6).map((n) => ({ id: id(n), name: n, have: owned.has(id(n)) })),
+                 next: buy && META.items[buy.item] ? { id: id(buy.item), name: buy.item, why: buy.why } : null };
+  }
+  helperSend();
+}
+// What moved the live chance: the biggest thing that changed in the score from a to b (Blue minus Red, as the
+// game is read), told from your side ("you took a dragon", "they took 2 towers"; Blue/Red when your side isn't known),
+// in players' short words so it fits the helper's small window.
+const MOVES = [["elder", "Elder"], ["barons", "Baron"], ["soul", "Dragon Soul"], ["atakhan", "Atakhan"],
+               ["inhibs", "an inhib", "inhibs"], ["dragons", "a dragon", "dragons"], ["herald", "the Herald"],
+               ["towers", "a tower", "towers"], ["grubs", "a grub", "grubs"]];
+function liveMove(a, b, side) {
+  const us = side === "R" ? -1 : 1;
+  const who = (d) => (!side ? (d > 0 ? "Blue" : "Red") : d * us > 0 ? "you" : "they");
+  for (const [k, one, many] of MOVES) {
+    let d = Math.round((b[k] || 0) - (a[k] || 0));
+    if (k === "elder" || k === "soul") d = b[k] && b[k] !== a[k] ? Math.sign(b[k]) : 0;   // (who has it now: not when it runs out)
+    if (!d) continue;
+    const n = Math.abs(d);
+    return `${who(d)} ${k === "soul" ? "got" : "took"} ${n > 1 && many ? `${n} ${many}` : one}`;
+  }
+  const k = Math.round((b.kills || 0) - (a.kills || 0));
+  return k ? `${who(k)} got ${Math.abs(k) > 1 ? `${Math.abs(k)} kills` : "a kill"}` : "";
+}
+// Your team's live win chance in the helper's window (1.9): the chance the live card shows (Blue's, with your
+// side), the draft's chance before the game, and the last swing: what moved it, by how much and when. What
+// happens within 20 s of the last thing (a fight, then the dragon) counts as one swing. After a gap of more than
+// 15 s of game time between two reads (the page asleep, say) nothing is named: too much else changed meanwhile.
+const HL = { key: "", st: null, p: 0, t: 0, swing: null };
+function helperLive(g) {
+  if (!g || LIVE.p == null) {
+    HL.key = "";
+    if (HI.live) { HI.live = null; helperSend(); }
+    return;
+  }
+  const side = ["B", "R"].includes(g.my_side) ? g.my_side : "";
+  const key = [side, ...g.champs.B, ...g.champs.R].map((c) => c.champ || c).join(",");
+  if (key !== HL.key || g.time < HL.t - 30) Object.assign(HL, { key, st: null, swing: null });   // (a new game)
+  const p = side === "R" ? 1 - LIVE.p : LIVE.p;
+  const gap = g.time - HL.t;
+  if (HL.st && gap >= 0 && gap <= 15) {
+    const now = liveMove(HL.st, g.state, side);
+    let sw = HL.swing && !HL.swing.done && g.time - HL.swing.last <= 20 ? HL.swing : null;   // (still the same swing)
+    if (now) {
+      if (!sw) sw = HL.swing = { base: HL.st, p0: HL.p, at: g.time };
+      sw.last = g.time;
+      sw.what = liveMove(sw.base, g.state, side) || now;
+    }
+    if (sw) sw.d = p - sw.p0;
+  } else if (HL.swing) HL.swing.done = true;   // (a gap: the last swing stays as it was)
+  HL.st = { ...g.state };
+  HL.p = p;
+  HL.t = g.time;
+  const r3 = (x) => Math.round(x * 1000) / 1000, sw = HL.swing;
+  HI.live = { pb: r3(LIVE.p), side, t: Math.round(g.time), pre: RES?.verdict ? r3(RES.verdict.p_blue) : null,
+              move: sw ? { d: r3(sw.d), what: sw.what, at: Math.round(sw.at) } : null };
+  helperSend();
 }
 function updateBuildAdvice() {
   const d = MB.data, box = $("#mbAdvice");
