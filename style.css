@@ -1301,6 +1301,12 @@ body.phone .th-btn-label { display: none; }
 .mu-btn.off .i { color: #7b7a74; }
 .mu-btn.off { color: #a09b8c; }
 body.phone .mu-label { display: none; }
+/* and the music's volume slider right after it, compact; on narrow headers only the button stays (its panel has
+   the volume too) */
+.mu-hvol { display: inline-flex; align-items: center; width: 78px; flex: none; }
+.mu-hvol input { width: 100%; margin: 0; }
+@media (max-width: 1099px) { header.top .actions .mu-hvol { display: none; } }
+body.phone .mu-hvol { display: none; }
 /* a region picked in the picker: its crest, name and motto, large in the middle for a moment (theme.js) */
 .th-announce { position: fixed; left: 50%; top: 44%; z-index: 95; transform: translate(-50%, -50%); pointer-events: none; opacity: 0;
   display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 46px 22px; text-align: center; white-space: nowrap;
