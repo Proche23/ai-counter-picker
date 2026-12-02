@@ -6,7 +6,7 @@
    browser. Following the League client, phone mode, the tracker window and Riot look-ups need the PC. */
 (() => {
   const realFetch = window.fetch.bind(window);
-  const V = "7de69a1d8c";   // (build_web.py: this build's stamp, so a browser never mixes files from two builds)
+  const V = "8d3d59c82e";   // (build_web.py: this build's stamp, so a browser never mixes files from two builds)
   const BASE = new URL(".", document.currentScript?.src || location.href);   // where the site's files are
   const file = (p) => `${new URL(p, BASE).href}?v=${V}`;
   const STATIC = { "/api/meta": "data/meta.json", "/api/lab": "data/lab.json", "/api/lab_games": "data/lab_games.json" };
@@ -95,7 +95,7 @@
   // engine turns that into the board's state (the same Python as the PC version), and the page's live
   // request (/api/client) is answered like the PC version's: at once when something changed, else when it does.
   const HELPER = "http://127.0.0.1:8799";
-  const HELPER_NEWEST = "2.1";   // (build_web.py: web/league-helper.ps1's version; an older helper still works, and the League window offers this one)
+  const HELPER_NEWEST = "2.2";   // (build_web.py: web/league-helper.ps1's version; an older helper still works, and the League window offers this one)
   // Nothing may stop the board following for good: every look at the helper and every read by the engine has
   // a time limit, a look that never ends is given up on, and a hidden page looks again as soon as it's shown.
   const ASK_MS = 8000, PARSE_MS = 20000, GRACE_MS = 12000;   // (a read by the engine takes well under a second)
@@ -109,6 +109,31 @@
     CL.v += 1;
     CL.waiters.splice(0).forEach((wake) => wake());
   }
+  // (helper 2.2) the helper's window wears this site's theme: sent when it connects wearing another one
+  // (it says which in every answer) and whenever a region is picked here. It keeps the last one itself.
+  const TH = { id: "", at: 0 };
+  function helperTheme() {   // the theme's colours, as the helper's window uses them (Hextech: the window's own)
+    const T = window.ACPTheme;
+    const t = T && T.THEMES.find((x) => x.id === T.current());
+    if (!t) return null;
+    if (t.id === "hextech") return { id: "hextech" };
+    const c = t.c;
+    const hx = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const mix = (a, b, k) => `#${hx(a).map((v, i) => Math.round(v + (hx(b)[i] - v) * k).toString(16).padStart(2, "0")).join("")}`;
+    const at = (k) => mix(c.bg0, c.tone, k);   // (the same steps as theme.js: from the darkest background toward the region's tone)
+    return { id: t.id, bg: c.bg0, top: at(0.42), chip: at(0.48), chipHot: at(0.8), edge: c.tone, text: c.white,
+             dim: mix(c.white, c.bg0, 0.35), faint: mix(c.white, c.bg0, 0.63), gold: c.accent, goldDk: c.accentDk, teal: c.energy };
+  }
+  function sendTheme() {
+    const st = CL.st;
+    if (!(st.status === "on" || st.status === "off") || !st.helper || olderThan(st.helper, "2.2")) return;
+    const th = helperTheme();
+    if (!th || st.helperTheme === th.id) return;   // (it wears it already)
+    if (TH.id === th.id && Date.now() - TH.at < 5000) return;   // (just sent: its next answer says so)
+    TH.id = th.id; TH.at = Date.now();
+    realFetch(`${HELPER}/theme?d=${encodeURIComponent(JSON.stringify(th))}`, { cache: "no-store" }).catch(() => { TH.id = ""; });
+  }
+  document.addEventListener("acp-theme", () => { TH.id = ""; sendTheme(); });
   async function askHelper() {   // what the client shows right now, through the helper
     const quiet = prefs().quietInGame === true ? 1 : 0;   // (the live score in game, unless "Quiet during games" is on)
     const stop = new AbortController(), t = setTimeout(() => stop.abort(), ASK_MS);
@@ -127,12 +152,15 @@
     try {
       raw = await askHelper();
     } catch (e) {   // not running, too slow, or this browser won't let the page reach it
-      // a moment's hiccup while connected keeps what the board shows (and looks again soon); then "not connected"
-      if (CL.st.status === "on" && Date.now() - CL.okAt < GRACE_MS) return [null, 1000];
+      // a slow answer while connected (the helper busy for a moment) keeps what the board shows and looks
+      // again soon; but no answer at all (a network error: nothing listens there, the helper was closed)
+      // says "not connected" at once
+      const gone = e instanceof TypeError;
+      if (!gone && CL.st.status === "on" && Date.now() - CL.okAt < GRACE_MS) return [null, 1000];
       return [{ status: "nohelper" }, 3000];
     }
     CL.okAt = Date.now();
-    if (!raw.client) return [{ status: "off", helper: raw.helper }, 3000];
+    if (!raw.client) return [{ status: "off", helper: raw.helper, helperTheme: raw.theme }, 3000];
     let st;
     try {
       const res = await engine("POST", "/api/client-parse", "", JSON.stringify(raw), PARSE_MS);
@@ -142,6 +170,7 @@
       return [{ status: "error", error: `couldn't read what the client shows (${e.message})`, helper: raw.helper }, 3000];
     }
     st.helper = raw.helper;
+    st.helperTheme = raw.theme;
     const ph = st.phase;
     if (ph === "Matchmaking" && CL.st.phase === "Matchmaking" && CL.st.queue_since) st.queue_since = CL.st.queue_since;   // (a steady queue timer)
     return [st, st.paused ? 5000 : ph === "ChampSelect" ? 400 : (ph === "Matchmaking" || ph === "ReadyCheck") ? 700
@@ -162,6 +191,7 @@
       if (gen !== CL.gen) return;   // (given up on: a newer look has taken over)
       CL.running = null;
       if (st) publish(st);
+      sendTheme();
       CL.timer = setTimeout(pollHelper, document.visibilityState === "hidden" && CL.st.status !== "on" ? 6000 : next);
     })();
     return CL.running;
