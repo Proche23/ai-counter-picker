@@ -371,6 +371,10 @@
   const pick = (xs) => xs[Math.floor(Math.random() * xs.length)];
   const DYN = [0.78, 0.88, 1, 1.12];   // (each part a little louder as the song fills out)
   const SECTION = [2, 1.45, 1.12, 1];   // (and the conductor lifts the thin parts, so a quiet opening isn't lost)
+  // Each song's opening, lifted by this many dB (measured: a sparse opening was up to 15 dB under the rest of its song,
+  // so at a low volume the music seemed not to start at all): the first notes are heard at once, at most ~1.5 dB under.
+  const OPEN_LIFT = {"Hextech Engines": 8, "Hexgate Lullaby": 2, "City of Progress": 1.5, "Chemtech Undercity": 13, "Might of the Empire": 10, "Petricite Vigil": 3.5, "Frostguard Hymn": 2.5, "Under the Ice": 2, "Sun Disc Rising": 6, "Dunes of the Ascended": 4, "Tomb of the Emperors": 0.5, "The Mountain's Ascent": 7.5, "Black Mist": 9.5, "The Harrowing": 6.5, "Serpent Isles at Night": 5.5, "Yordle Mischief": 1, "Toadstool Lullaby": 6, "Emerald Canopy": 3, "Elemental Rite": 4, "Hidden Temple": 2, "Hunger Below": 3.5, "The Watchers": 1};
+  const secGain = (s, level) => SECTION[level] * (level === 0 ? Math.pow(10, (OPEN_LIFT[s.n] || 0) / 20) : 1);
   const noteOf = (song, deg, oct = 0) => {   // a scale degree (any octave) as MIDI
     const sc = SCALES[song.sc], n = sc.length, o = Math.floor(deg / n), i = ((deg % n) + n) % n;
     return song.root + 12 * (o + oct) + sc[i];
@@ -521,7 +525,7 @@
       const fade = ctx.createGain(), bus = ctx.createGain(), send = ctx.createGain();
       fade.gain.setValueAtTime(0.0001, at);
       fade.gain.exponentialRampToValueAtTime(Math.pow(10, (song.lvl || 0) / 20), at + 2);   // (every song as loud as the others)
-      bus.gain.value = SECTION[song.form[0]];
+      bus.gain.value = secGain(song, song.form[0]);
       send.gain.value = song.verb;
       bus.connect(fade);
       fade.connect(this.out);
@@ -633,8 +637,8 @@
       const dyn = DYN[level];
       if (inPh === 0 && step) {   // a new section: the conductor's balance follows it over a bar
         const g = r.bus.gain;
-        g.setValueAtTime(SECTION[prev], t);
-        g.linearRampToValueAtTime(SECTION[level], t + s.steps * r.stepDur);
+        g.setValueAtTime(secGain(s, prev), t);
+        g.linearRampToValueAtTime(secGain(s, level), t + s.steps * r.stepDur);
       }
       s.parts.forEach((p, idx) => {
         if (level < (p.at || 0) || level > (p.up ?? 9)) return;
@@ -916,14 +920,13 @@
     region = id;
     loading = true;
     paintPanel();
-    const t0 = performance.now();
-    await Promise.race([loadSong(song), new Promise((res) => setTimeout(res, 15000))]);   // (a slow connection waits 15 s at most: a note still missing stays silent)
+    await Promise.race([loadSong(song), new Promise((res) => setTimeout(res, 4000))]);   // (a slow connection waits 4 s at most: notes still coming join in as they arrive)
     if (want !== key) return;
     loading = false;
     if (!playing || !player) return paintPanel();
     player.start(song, Math.max(ctx.currentTime + 0.05, at ?? 0));
     const later = songsOf(id)[(songIdx(id) + 1) % songsOf(id).length];   // (the next one, ready in the background)
-    if (performance.now() - t0 < 15000) setTimeout(() => loadSong(later), 6000);
+    loadSong(song).then(() => setTimeout(() => loadSong(later), 6000));
     paintPanel();
   }
   function nextSong(auto) {
@@ -1217,7 +1220,7 @@
     out.connect(to);
     const p = new Player(off, out);
     const r = p.start(song, 0);
-    if (opt.from) { r.step = opt.from; r.bus.gain.value = SECTION[song.form[Math.floor(opt.from / r.phraseLen) % song.form.length]]; }
+    if (opt.from) { r.step = opt.from; r.bus.gain.value = secGain(song, song.form[Math.floor(opt.from / r.phraseLen) % song.form.length]); }
     p.schedule(seconds);
     const buf = await off.startRendering();
     let sum = 0, peak = 0, bad = 0;
