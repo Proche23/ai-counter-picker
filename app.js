@@ -62,6 +62,67 @@ function born(key, present) {   // a champion locked in under 0.7 s ago keeps it
   return age < 700 ? { cls: " fresh", css: `--born:-${Math.round(age)}ms;` } : { cls: "", css: "" };
 }
 
+/* Updating a part of the board in place. The board is redrawn whenever the League client says anything
+   (every couple of seconds in champ select, every 2 s in game), and replacing whole sections each time made
+   the browser restyle, lay out and repaint the whole page: a stutter each time. morph(el, html) gives the
+   same result as el.innerHTML = html but touches only what changed: a section that looks the same costs
+   nothing, a champion that stays keeps its element (its picture, its running glow, the tilt under the mouse).
+   Two things other scripts keep on these elements survive a redraw: a tooltip fx.js has moved from title to
+   data-tip, and the hover tilt (--mx/--my); --born (a lock-in flash in progress) isn't restarted. */
+const MORPH_TPL = document.createElement("template");
+const MORPH_VOLATILE = /--(?:born|mx|my)\s*:[^;]*;?/g;
+const morphStyle = (s) => (s || "").replace(MORPH_VOLATILE, "").replace(/\s+/g, "").replace(/;+$/, "");
+function morph(el, html) {
+  if (!el) return;
+  MORPH_TPL.innerHTML = html;
+  morphKids(el, MORPH_TPL.content);
+  MORPH_TPL.innerHTML = "";
+}
+function morphKids(a, b) {
+  let cur = a.firstChild;
+  for (const n of [...b.childNodes]) {
+    if (!cur) { a.appendChild(n); continue; }
+    const next = cur.nextSibling;
+    if (morphSame(cur, n)) morphNode(cur, n);
+    else a.replaceChild(n, cur);
+    cur = next;
+  }
+  while (cur) { const next = cur.nextSibling; cur.remove(); cur = next; }
+}
+function morphSame(a, b) {   // the same element, updated? (another champion or another id: a new one)
+  if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) return false;
+  if (a.nodeType !== 1) return true;
+  // (another class is a new element, as before: click handlers some sections give only to some classes stay right)
+  return a.id === b.id && a.getAttribute("data-name") === b.getAttribute("data-name") && a.getAttribute("class") === b.getAttribute("class");
+}
+function morphNode(a, b) {
+  if (a.nodeType !== 1) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+  for (const { name, value } of b.attributes) {
+    if (name === "title" && !a.hasAttribute("title") && a.hasAttribute("data-tip")) {   // (fx.js shows it)
+      if (a.dataset.tip !== value) a.dataset.tip = value;
+      continue;
+    }
+    if (name === "style") {
+      if (morphStyle(a.getAttribute("style")) === morphStyle(value)) continue;
+      const mx = a.style.getPropertyValue("--mx"), my = a.style.getPropertyValue("--my");
+      a.setAttribute("style", value);
+      if (mx) { a.style.setProperty("--mx", mx); a.style.setProperty("--my", my); }
+      continue;
+    }
+    if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+  }
+  for (const { name } of [...a.attributes]) {
+    if (b.hasAttribute(name) || name === "aria-describedby" || (name === "data-tip" && b.hasAttribute("title"))) continue;
+    if (name === "style" && !morphStyle(a.getAttribute("style"))) continue;   // (only the hover tilt)
+    a.removeAttribute(name);
+  }
+  morphKids(a, b);
+  if ((a.nodeName === "INPUT" || a.nodeName === "SELECT") && a !== document.activeElement) {
+    if (a.value !== b.value) a.value = b.value;
+    if (a.checked !== b.checked) a.checked = b.checked;
+  }
+}
+
 /* ------------------------------------------------------------ helpers */
 function freshState(keep) {
   return {
@@ -1048,7 +1109,7 @@ function renderTeams(instant = false) {   // instant: draw a just-typed champion
         title="${esc(c ? `${c}: click to remove this ban` : "ban " + (i + 1))}"
         style="${fx.css}${c ? `background-image:url('${champImg(c)}')` : ""}"></div>`;
     }
-    $(`#${lower}Bans`).innerHTML = bh;
+    morph($(`#${lower}Bans`), bh);
     const roles = roleMap(side);
     const ghosts = side === likelySide && !S.loaded ? Object.entries(likely).filter(([, [c]]) => !taken.has(c)) : [];
     // each pick sits in its own row: picks from the League client carry their slot (a teammate can lock
@@ -1096,7 +1157,7 @@ function renderTeams(instant = false) {   // instant: draw a just-typed champion
           <div class="pick-info"><div class="slot">${side}${i + 1}</div><div class="cname muted">${cur ? "Picking…" : ""}</div></div></div>`;
       }
     }
-    $(`#${lower}Picks`).innerHTML = ph;
+    morph($(`#${lower}Picks`), ph);
   }
   document.querySelectorAll(".pick .role[data-side]").forEach((el) => {
     el.onclick = () => cycleRole(el.dataset.side, +el.dataset.idx);
@@ -1318,26 +1379,26 @@ function renderRecs() {
   if (showRole) {
     comparePicks(personal.picks);
     $("#rolePicksTitle").textContent = `Top ${personal.picks.length} picks for ${ROLE_NAME[S.myRole]}`;
-    $("#rolePicksList").innerHTML = personal.picks.map((r, i) =>
+    morph($("#rolePicksList"), personal.picks.map((r, i) =>
       `<button type="button" class="rec" data-name="${esc(r.champ)}" title="View champion profile">
         ${img(champImg(r.champ), "")}<span><span class="rname">${i + 1}. ${esc(r.champ)}</span>
-        <span class="rscore">${r.rating.toFixed(1)} rating</span></span></button>`).join("");
+        <span class="rscore">${r.rating.toFixed(1)} rating</span></span></button>`).join(""));
     $("#rolePicksList").onclick = (event) => {
       const button = event.target.closest("[data-name]");
       if (button) openProfile(button.dataset.name, S.myRole);
     };
   }
   $("#poolNote").innerHTML = S.loaded ? "" : soloNote();
-  if (!RES.next || S.loaded) { title.textContent = ""; box.innerHTML = ""; return; }   // loading screen: no turn-by-turn advice
+  if (!RES.next || S.loaded) { title.textContent = ""; morph(box, ""); return; }   // loading screen: no turn-by-turn advice
   const side = SIDE[RES.next.side];
   if (RES.next.action === "ban") {
     title.textContent = S.solo ? "Best bans for you" : `${side} should ban`;
     const hv = following() ? CL.myHover : null;
-    box.innerHTML = (RES.bans || []).map((b, i) => `<div class="rec ${i === 0 ? "top" : ""} ${b.champ === hv ? "hovered" : ""}" data-name="${esc(b.champ)}"
+    morph(box, (RES.bans || []).map((b, i) => `<div class="rec ${i === 0 ? "top" : ""} ${b.champ === hv ? "hovered" : ""}" data-name="${esc(b.champ)}"
       title="${b.likely != null ? `${pct(b.likely)} likely to be picked by them; ` : ""}${signed(b.components.win)} pts win chance for them">
       ${img(champImg(b.champ), b.champ)}<div><div class="rname">${esc(b.champ)}${b.champ === hv ? ' <span class="hov" title="You\'re hovering this ban in the client">HOVER</span>' : ""}</div>
       <div class="rrole">${ROLE_NAME[b.role]} · ${pct(b.evidence.presence)} presence</div>
-      <div class="rscore">${b.likely != null ? `${pct(b.likely)} likely` : `threat ${b.rating.toFixed(1)}`}${b.components.win > 0.05 ? ` <span class="rdelta pos">+${b.components.win.toFixed(1)}</span>` : ""}</div></div></div>`).join("");
+      <div class="rscore">${b.likely != null ? `${pct(b.likely)} likely` : `threat ${b.rating.toFixed(1)}`}${b.components.win > 0.05 ? ` <span class="rdelta pos">+${b.components.win.toFixed(1)}</span>` : ""}</div></div></div>`).join(""));
   } else {
     const mine = S.poolOn && RES.pool && !RES.pool.fallback ? " · your champions" : "";
     title.textContent = {
@@ -1348,7 +1409,7 @@ function renderRecs() {
     const proTop = new Set((RES.likely_now || []).slice(0, 3).map((x) => x[0]));
     const canBan = S.solo && S.blueBans.length + S.redBans.length < 10 && !following();
     const hv = following() && RES.solo_turn === "me" ? CL.myHover : null;
-    box.innerHTML = (RES.recs || []).map((r, i) => {
+    morph(box, (RES.recs || []).map((r, i) => {
       const d = winGain(r);
       const pro = !proTop.has(r.champ) ? "" : soloMode()
         ? `<span class="pro" title="One of the 3 champions most picked here at ${esc(rankName())}">POPULAR</span>`
@@ -1361,7 +1422,7 @@ function renderRecs() {
         ${img(champImg(r.champ), r.champ)}<div><div class="rname">${esc(r.champ)} ${pro}${sq}${t2}${hov}</div>
         <div class="rrole">${ROLE_NAME[r.role]}${ladderNote(r.evidence)}</div>
         <div class="rscore">${r.rating.toFixed(1)} <span class="rdelta ${d >= 0 ? "pos" : "neg"}">${signed(d)}% win</span></div></div></div>`;
-    }).join("");
+    }).join(""));
   }
   PREVIEW.still = { x: PTR.x, y: PTR.y };   // where the mouse is as these cards are drawn
   box.querySelectorAll(".rec").forEach((el) => {
@@ -1421,10 +1482,10 @@ function renderGrid() {
     const ranks = new Map((RES.recs || []).map((rec, i) => [rec.champ, i]));
     list.sort((a, b) => (ranks.get(a.name) ?? Infinity) - (ranks.get(b.name) ?? Infinity));
   }
-  $("#grid").innerHTML = list.map((c) => `<div class="cell ${u.has(c.name) ? "used" : ""} ${hot.has(c.name) ? "hot" : ""}"
+  morph($("#grid"), list.map((c) => `<div class="cell ${u.has(c.name) ? "used" : ""} ${hot.has(c.name) ? "hot" : ""}"
       data-name="${esc(c.name)}" title="${esc(c.name)} · ${c.roles.map((r) => ROLE_NAME[r]).join("/") || "no pro games"} · ${pct(c.presence)} presence">
       ${c.presence >= 0.25 ? `<span class="pres">${pct(c.presence)}</span>` : ""}${c.games ? '<span class="info" title="Pro profile (or right-click)">i</span>' : ""}
-      ${img(champImg(c.name), c.name)}<span>${esc(c.name)}</span></div>`).join("");
+      ${img(champImg(c.name), c.name)}<span>${esc(c.name)}</span></div>`).join(""));
   $("#gridCount").textContent = `${list.length} champions`;
   document.querySelectorAll("#roleTabs button").forEach((b) => b.classList.toggle("on", b.dataset.role === roleFilter));
   $("#grid").querySelectorAll(".cell:not(.used)").forEach((el) => { el.onclick = () => lock(el.dataset.name); });
@@ -2349,7 +2410,7 @@ function clientPhase(el) {   // the phase banner while following champ select
       note = `<span class="hover-note">Teammate hovering ${bits.join(" and ")}</span>`;
     }
   }
-  el.innerHTML = `<span>${main}</span><span class="sub">${sub}</span>${secs}${note}`;
+  morph(el, `<span>${main}</span><span class="sub">${sub}</span>${secs}${note}`);
   startClock();
 }
 
@@ -2836,21 +2897,21 @@ function renderAnalysis() {
     for (const id of ["#whyCard", "#liveCard", "#planCard", "#buildCard", "#matchCard"]) $(id).innerHTML = "";
     return;
   }
-  $("#matchCard").innerHTML = matchHTML();
-  $("#whyCard").innerHTML = whyHTML();
+  morph($("#matchCard"), matchHTML());
+  morph($("#whyCard"), whyHTML());
   $("#liveCard").innerHTML = liveHTML();
   bindLive();
   if (RES.complete) {
-    $("#planCard").innerHTML = waysHTML();
+    morph($("#planCard"), waysHTML());
     updateLivePlan();
-    $("#buildCard").innerHTML = teamBuildsHTML();
+    morph($("#buildCard"), teamBuildsHTML());
   } else if (RES.next?.action === "ban") {
-    $("#planCard").innerHTML = "";
-    $("#buildCard").innerHTML = "";
+    morph($("#planCard"), "");
+    morph($("#buildCard"), "");
   } else {
     const title = RES.perspective === "enemy" ? `${SIDE[RES.plan_side]} win con` : "Win con";
-    $("#planCard").innerHTML = planHTML(RES.plan, title);
-    $("#buildCard").innerHTML = buildHTML(RES.build);
+    morph($("#planCard"), planHTML(RES.plan, title));
+    morph($("#buildCard"), buildHTML(RES.build));
   }
 }
 
