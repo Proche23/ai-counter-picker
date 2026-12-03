@@ -365,56 +365,82 @@
           { k: "pad", i: "tuba", o: -1, v: 0.6, at: 3, voice: "power" }, { k: "perc", i: "taiko", m: 38, p: "x...............", v: 1, at: 3 }] },
     ],
   };
-  // A trailer cue for each region, first in its list: strings and a taiko heartbeat from the first bar, the
-  // region's own voice over them, then the choir and the drums, and at the top the horns and the whole band.
-  const CINE = (o) => ({ n: o.n, lvl: o.lvl ?? 1.5, bpm: o.bpm, steps: 8, sc: o.sc, root: o.root, prog: o.prog, bars: 2, verb: o.verb ?? 0.42,
-    form: [0, 1, 2, 3, 2, 3, 3, 1], big: true, tex: o.tex, ex: o.ex,
+  // A film cue for each region, first in its list, built on the region's own written theme. It opens like the
+  // first sight of the place: a held chord, the basses, the place's own sound, a far-off drum. Then one voice sings
+  // the theme (a cello, a shakuhachi, a fiddle...), the strings take it up in octaves over driving drums, the band
+  // stops dead for a breath, and the horns, choir and everyone hit together on the theme. It falls back to the
+  // single voice, rises again and ends where it began.
+  const EPIC = (o) => ({ n: o.n, lvl: o.lvl ?? 1.5, bpm: o.bpm, steps: 8, sc: o.sc, root: o.root, prog: o.prog, bars: 2, verb: o.verb ?? 0.45,
+    form: [0, 1, 2, 3, 3, 1, 2, 3, 3, 0], big: true, breath: o.breath ?? 2, tex: o.tex, ex: o.ex,
+    sec: [1.6, 1.22, 1.06, 1.26], labels: ["First sight", "The theme, sung by one voice", "Rising: the strings take it up", "The reveal: everyone on the theme"],   // (a film's balance: hushed at first sight, far bigger at the reveal)
     parts: [
       { k: "pad", i: o.pad || "strings", o: -1, v: 0.7, at: 0, voice: "full" },
-      { k: "drone", i: "contrabass", o: -2, v: 0.7, at: 0 },
-      { k: "ost", i: o.ostI || "trem", o: 0, p: o.ost || "0.1.2.1.", v: 0.55, at: 0, len: 0.9 },
-      { k: "perc", i: "taiko", m: 41, p: o.beat || "x.......x.x.....", v: 0.65, at: 0 },
-      { k: "lead", i: o.color, o: o.co ?? 1, d: o.cd ?? 0.24, v: 0.9, at: 1, up: 2, long: true, orn: o.orn, op: 0.25 },
-      { k: "bass", i: "cello", o: -2, p: o.bass || "x.x.x.xx", v: 0.8, at: 1 },
-      { k: "perc", i: "timp", tune: true, o: -2, p: "x...x...", v: 0.75, at: 2 },
-      { k: "pad", i: "choir", o: 0, v: 0.6, at: 2 },
+      { k: "drone", i: "contrabass", o: -2, v: 0.75, at: 0 },
+      { k: "perc", i: "taiko", m: 41, p: o.beat || "x...............", v: 0.6, at: 0, up: 1 },
+      { k: "theme", i: o.solo, o: o.so ?? 0, mel: o.mel, v: 1, at: 1, up: 1, orn: o.orn, op: 0.35 },
+      { k: "ost", i: o.ostI || "harp", o: o.oo ?? 0, p: o.ost || "0123.21.", v: 0.5, at: 1, up: 2 },
+      { k: "theme", i: "strings", o: o.to ?? 1, dbl: true, mel: o.mel, v: 0.85, at: 2, up: 2 },
+      { k: "ost", i: "trem", o: 0, p: o.drive || "01210121", v: 0.5, at: 2, len: 0.8 },
+      { k: "bass", i: "cello", o: -2, p: o.bass || "x.x.x.xx", v: 0.85, at: 2 },
       { k: "perc", i: "taiko", m: 45, p: o.drums || "x..x..x.x.x.x...", v: 0.95, at: 2 },
-      { k: "perc", i: "tom", m: 50, p: "..............xx", v: 0.5, at: 3 },
-      { k: "lead", i: o.hero || "horn", o: o.ho ?? 0, d: 0.15, v: 1, at: 3, long: true, leaps: true },
-      { k: "stab", i: "brass", o: 0, p: o.stab || "x.....x.", v: 0.6, at: 3 },
-      { k: "perc", i: "timp", tune: true, o: -2, p: "...............r", v: 0.6, at: 3 },
-      { k: "impact", i: "brass", o: 0, v: 0.85, at: 3 },
+      { k: "perc", i: "timp", tune: true, o: -2, p: "x...x...", v: 0.75, at: 2 },
+      { k: "perc", i: "timp", tune: true, o: -2, p: "...............r", v: 0.7, at: 2 },
+      { k: "pad", i: "oohs", o: 0, v: 0.5, at: 2, up: 2 },
+      { k: "theme", i: o.hero || "horn", o: o.ho ?? 0, dbl: true, mel: o.mel, v: 1.15, at: 3 },
+      { k: "theme", i: "strings2", o: (o.to ?? 1) + 1, mel: o.mel, v: 0.6, at: 3 },
+      { k: "pad", i: "choir", o: 0, v: 0.75, at: 3, voice: "full" },
+      { k: "pad", i: "brass", o: -1, v: 0.4, at: 3, voice: "power" },
+      { k: "stab", i: "brass", o: 0, p: o.stab || "x.....x.", v: 0.55, at: 3 },
+      { k: "perc", i: "taiko", m: 38, p: o.boom || "x.......x.....x.", v: 1.1, at: 3 },
+      { k: "perc", i: "tom", m: 50, p: "..............xx", v: 0.55, at: 3 },
+      { k: "impact", i: "brass", o: 0, v: 0.95, at: 2 },
+      { k: "impact", i: "taiko", m: 36, v: 1.3, at: 2 },
       ...(o.more || []),
     ] });
   const CINEMATIC = {
-    hextech: CINE({ n: "Arcane Ascendant", bpm: 92, sc: "minor", root: 50, prog: [0, 5, 2, 6], color: "cello", co: 0, orn: "bend", ex: { kind: "spark", prob: 0.04 },
-      more: [{ k: "ost", i: "celesta", o: 1, p: "0123.21.", v: 0.45, at: 1 }] }),
-    piltover: CINE({ n: "The Hexgates Open", bpm: 100, sc: "lydian", root: 55, prog: [0, 5, 3, 4], color: "trumpet", co: 0, hero: "brass", ostI: "pizz", ost: "0.1.2.1.", ex: { kind: "fanfare", prob: 0.02 },
-      more: [{ k: "ost", i: "harp", o: 0, p: "01231321", v: 0.45, at: 1 }] }),
-    zaun: CINE({ n: "The Undercity Rises", bpm: 96, sc: "phrygian", root: 52, prog: [0, 0, 1, 6], color: "cello", co: 0, orn: "bend", hero: "trombone", ex: { kind: "drip", prob: 0.05 },
-      more: [{ k: "stab", i: "distgtr", o: -1, p: "x..x..x.", v: 0.45, at: 2, voice: "power" }, { k: "perc", i: "agogo", m: 55, p: "......x.", v: 0.4, at: 1 }] }),
-    noxus: CINE({ n: "Blood of the Empire", lvl: 0, bpm: 84, sc: "harmonic", root: 48, prog: [0, 5, 4, 0], color: "trombone", co: 0, hero: "brass", drums: "X..x..x.X.x.x.x.", stab: "x..x..x.",
-      more: [{ k: "perc", i: "taiko", m: 38, p: "x...x...x...x.x.", v: 1, at: 1 }, { k: "pad", i: "tuba", o: -1, v: 0.55, at: 3, voice: "power" }] }),
-    demacia: CINE({ n: "For Demacia", bpm: 96, sc: "major", root: 53, prog: [0, 4, 5, 3], color: "horn", co: 0, hero: "trumpet", ex: { kind: "fanfare", prob: 0.02 },
-      more: [{ k: "ost", i: "harp", o: 0, p: "0.2.1.3.", v: 0.4, at: 1 }] }),
-    freljord: CINE({ n: "The Iceborn March", bpm: 80, sc: "minor", root: 50, prog: [0, 6, 5, 4], color: "cello", co: 0, tex: WIND(0.25), ex: { kind: "ice", prob: 0.04 },
-      more: [{ k: "pad", i: "oohs", o: 0, v: 0.45, at: 1, up: 1 }] }),
-    ionia: CINE({ n: "Blades of the First Lands", bpm: 88, sc: "insen", root: 52, prog: [0, 3, 2, 0], color: "shaku", co: 0, orn: "bend", ex: { kind: "chime", prob: 0.03 },
-      more: [{ k: "ost", i: "koto", o: 0, p: "0.2.1.3.", v: 0.5, at: 1 }] }),
-    shurima: CINE({ n: "Return of the Sun Emperor", bpm: 90, sc: "hijaz", root: 50, prog: [0, 1, 0, 6], color: "shanai", co: 0, orn: "turn", hero: "brass", tex: WIND(0.2),
-      more: [{ k: "ost", i: "sitar", o: 0, p: "0.0.1.2.", v: 0.5, at: 1 }] }),
-    targon: CINE({ n: "Climb to the Stars", bpm: 76, sc: "lydian", root: 50, prog: [0, 1, 5, 4], color: "choir", co: 0, ex: { kind: "shooting", prob: 0.03 },
-      more: [{ k: "ost", i: "tubular", o: 0, p: "0.......2.......", v: 0.45, at: 1 }] }),
-    shadowisles: CINE({ n: "The Black Mist Falls", bpm: 78, sc: "harmonic", root: 49, prog: [0, 5, 3, 4], color: "violin", co: 0, orn: "bend", hero: "trombone", ex: { kind: "toll", every: 8 },
-      more: [{ k: "pad", i: "organ", o: -1, v: 0.45, at: 2 }] }),
-    bilgewater: CINE({ n: "Battle on Butcher's Bridge", bpm: 104, sc: "dorian", root: 50, prog: [0, 6, 3, 4], color: "fiddle", co: 0, orn: "grace", hero: "brass", tex: SEA(0.25), ex: { kind: "bell", prob: 0.02 },
-      more: [{ k: "stab", i: "accordion", o: 0, p: "..x...x.", v: 0.5, at: 1 }] }),
-    bandle: CINE({ n: "Small Heroes, Big Adventure", bpm: 112, sc: "major", root: 60, prog: [0, 3, 4, 5], color: "piccolo", co: 0, ostI: "pizz", ost: "0.1.2.1.", beat: "x.......x.......", ex: { kind: "boing", prob: 0.03 },
-      more: [{ k: "ost", i: "bassoon", o: -1, p: "0...2...", v: 0.5, at: 1 }] }),
-    ixtal: CINE({ n: "Heart of the Jungle", bpm: 98, sc: "dorian", root: 52, prog: [0, 3, 6, 4], color: "panflute", co: 0, drums: "x.xx..x.x.x..xx.", ex: { kind: "birds", prob: 0.04 },
-      more: [{ k: "ost", i: "marimba", o: 0, p: "01.2.10.", v: 0.5, at: 1 }] }),
-    void: CINE({ n: "The Hunger Wakes", bpm: 70, sc: "octatonic", root: 48, prog: [0, 1, 4, 0], color: "cello", co: -1, orn: "bend", hero: "brass", ho: -1, ex: { kind: "glitch", prob: 0.03 },
-      more: [{ k: "lead", i: "celesta", o: 1, d: 0.12, v: 0.5, at: 2, rev: true }] }),
+    hextech: EPIC({ n: "Arcane Ascendant", bpm: 88, sc: "minor", root: 50, prog: [0, 5, 2, 6], solo: "cello", orn: "bend", ostI: "celesta", oo: 1, ex: { kind: "spark", prob: 0.05 },
+      mel: "0:2 4:2 7:4 | 6:1 7:1 6:2 4:4 | 5:3 7:1 9:4 | 8:2 7:2 5:4 | 4:2 6:2 9:4 | 8:2 9:2 6:4 | 8:2 10:2 8:4 | 6:6 r:2" }),
+    piltover: EPIC({ n: "The Hexgates Open", bpm: 96, sc: "major", root: 55, prog: [0, 4, 5, 3], solo: "trumpet", hero: "horn", ostI: "pizz", ost: "0.1.2.1.", ex: { kind: "fanfare", prob: 0.03 },
+      mel: "0:2 2:2 4:4 | 7:4 6:2 4:2 | 6:2 4:2 8:4 | 7:2 6:2 4:4 | 5:2 7:2 9:4 | 9:3 8:1 7:4 | 7:2 8:2 10:4 | 9:2 8:2 7:4",
+      more: [{ k: "stab", i: "harpsi", o: 0, p: "..x...x.", v: 0.4, at: 1, up: 2 }] }),
+    zaun: EPIC({ n: "The Undercity Rises", bpm: 92, sc: "phrygian", root: 52, prog: [0, 1, 0, 6], solo: "cello", orn: "bend", hero: "trombone", ostI: "ebass", oo: -1, ost: "0.00.0.0", ex: { kind: "drip", prob: 0.06 },
+      mel: "0:4 1:2 0:2 | r:2 4:2 3:2 1:2 | 1:4 3:2 5:2 | 4:2 3:2 1:4 | 0:2 4:2 7:4 | 8:2 7:2 4:4 | 6:2 8:2 10:4 | 8:4 7:4",
+      more: [{ k: "stab", i: "distgtr", o: -1, p: "x..x..x.", v: 0.5, at: 2, voice: "power" }, { k: "perc", i: "agogo", m: 55, p: "......x.", v: 0.45, at: 1 },
+        { k: "ost", i: "mtrumpet", o: 0, p: "0.0.2.1.", v: 0.4, at: 3 }] }),
+    noxus: EPIC({ n: "Blood of the Empire", lvl: 0, bpm: 80, sc: "harmonic", root: 48, prog: [0, 5, 4, 0], solo: "trombone", hero: "brass", breath: 4,
+      drums: "X..x..x.X.x.x.x.", stab: "x..x..x.", boom: "X...x...X...x.x.", beat: "x.......x.x.....",
+      mel: "0:3 0:1 4:4 | 5:2 4:2 2:4 | 5:3 5:1 9:4 | 8:2 7:2 5:4 | 4:3 6:1 8:4 | 7:2 6:4 4:2 | 7:6 4:2 | 0:8",
+      more: [{ k: "perc", i: "taiko", m: 38, p: "x...x...x...x.x.", v: 1, at: 1 }, { k: "pad", i: "tuba", o: -1, v: 0.55, at: 2, voice: "power" }] }),
+    demacia: EPIC({ n: "For Demacia", bpm: 92, sc: "major", root: 53, prog: [0, 3, 0, 4], solo: "horn", hero: "trumpet", ex: { kind: "fanfare", prob: 0.03 },
+      mel: "0:2 4:2 7:3 6:1 | 4:4 2:4 | 5:2 7:2 10:4 | 9:2 7:2 5:4 | 7:2 9:2 11:4 | 9:2 7:2 4:4 | 8:3 6:1 4:4 | 6:6 r:2",
+      more: [{ k: "pad", i: "organ", o: -1, v: 0.35, at: 3 }] }),
+    freljord: EPIC({ n: "The Iceborn March", bpm: 76, sc: "minor", root: 50, prog: [0, 6, 5, 4], solo: "cello", orn: "bend", tex: WIND(0.3), ex: { kind: "ice", prob: 0.05 }, ostI: "harp",
+      mel: "0:2 2:2 4:4 | 7:4 4:4 | 6:2 8:2 10:4 | 8:4 6:4 | 9:4 7:2 5:2 | 7:6 r:2 | 6:2 4:2 6:2 8:2 | 8:4 4:4",
+      more: [{ k: "pad", i: "oohs", o: 0, v: 0.45, at: 1, up: 1 }, { k: "ost", i: "fiddle", o: 1, p: "0.....2.", v: 0.35, at: 3 }] }),
+    ionia: EPIC({ n: "Blades of the First Lands", bpm: 84, sc: "insen", root: 52, prog: [0, 3, 2, 0], solo: "shaku", so: 1, orn: "bend", ostI: "koto", ost: "0.2.1.3.", ex: { kind: "chime", prob: 0.04 },
+      mel: "0:4 1:2 2:2 | 3:6 2:2 | 3:2 5:2 7:4 | 6:2 5:2 3:4 | 4:4 6:4 | 5:2 4:2 2:4 | 1:2 0:2 2:2 3:2 | 0:8",
+      more: [{ k: "ost", i: "shamisen", o: 0, p: "0.0.1...", v: 0.4, at: 3 }] }),
+    shurima: EPIC({ n: "Return of the Sun Emperor", bpm: 88, sc: "hijaz", root: 50, prog: [0, 1, 0, 6], solo: "shanai", so: 1, orn: "turn", hero: "brass", ostI: "sitar", ost: "0.0.1.2.", tex: WIND(0.25),
+      mel: "0:2 1:1 2:1 4:4 | 3:2 2:1 1:1 0:4 | 1:2 3:2 5:4 | 4:2 3:1 2:1 1:4 | 4:2 5:1 6:1 7:4 | 6:2 5:1 4:1 2:4 | 6:3 5:1 4:2 2:2 | 1:4 0:4",
+      more: [{ k: "perc", i: "tom", m: 45, p: "x.xx.x.x", v: 0.5, at: 1 }] }),
+    targon: EPIC({ n: "Climb to the Stars", bpm: 72, sc: "lydian", root: 50, prog: [0, 1, 5, 4], solo: "flute", so: 1, ostI: "harp", ost: "01231321", ex: { kind: "shooting", prob: 0.04 },
+      mel: "0:4 4:4 | 7:6 6:2 | 5:4 3:2 1:2 | 3:8 | 5:2 7:2 9:4 | 12:4 9:4 | 8:4 6:2 4:2 | 4:8",
+      more: [{ k: "ost", i: "tubular", o: 0, p: "0...............", v: 0.45, at: 0 }] }),
+    shadowisles: EPIC({ n: "The Black Mist Falls", bpm: 74, sc: "harmonic", root: 49, prog: [0, 5, 3, 4], solo: "violin", so: 1, orn: "bend", hero: "trombone", ostI: "musicbox", oo: 1, ex: { kind: "toll", every: 8 },
+      mel: "4:4 3:2 2:2 | 0:6 r:2 | 7:4 5:2 4:2 | 5:8 | 3:2 5:2 7:4 | 8:2 7:2 5:4 | 6:4 8:2 6:2 | 4:6 r:2",
+      more: [{ k: "pad", i: "organ", o: -1, v: 0.45, at: 2 }, { k: "lead", i: "piano", o: 1, d: 0.12, v: 0.4, at: 0, up: 0, rev: true }] }),
+    bilgewater: EPIC({ n: "Battle on Butcher's Bridge", bpm: 100, sc: "dorian", root: 50, prog: [0, 6, 3, 4], solo: "fiddle", so: 1, orn: "grace", hero: "brass", ostI: "accordion", ost: "0.2.1.2.", tex: SEA(0.3), ex: { kind: "bell", prob: 0.025 },
+      mel: "0:1 2:1 4:2 7:2 4:2 | 6:2 4:2 2:2 4:2 | 6:1 8:1 10:2 8:2 6:2 | 8:2 6:2 5:4 | 3:1 5:1 7:2 10:2 9:2 | 7:2 5:2 3:4 | 4:2 6:2 8:2 9:2 | 7:6 r:2",
+      more: [{ k: "bass", i: "upright", o: -2, p: "x...o...", v: 0.7, at: 1, up: 1 }] }),
+    bandle: EPIC({ n: "Small Heroes, Big Adventure", bpm: 108, sc: "major", root: 60, prog: [0, 3, 4, 5], solo: "clarinet", orn: "grace", ho: -1, to: 0, ostI: "pizz", ost: "0.1.2.1.", ex: { kind: "boing", prob: 0.04 },
+      mel: "0:1 2:1 4:1 7:1 4:2 2:2 | 4:4 r:2 0:2 | 3:1 5:1 7:1 10:1 9:2 7:2 | 5:4 r:2 3:2 | 4:1 6:1 8:2 11:2 8:2 | 9:2 8:2 6:4 | 7:2 9:2 12:4 | 11:6 r:2",
+      more: [{ k: "ost", i: "xylo", o: 1, p: "0.2.....", v: 0.4, at: 3 }, { k: "ost", i: "bassoon", o: -1, p: "0...2...", v: 0.5, at: 1, up: 2 }] }),
+    ixtal: EPIC({ n: "Heart of the Jungle", bpm: 96, sc: "dorian", root: 52, prog: [0, 3, 6, 4], solo: "panflute", so: 1, ostI: "marimba", ost: "01.2.10.", drums: "x.xx..x.x.x..xx.", ex: { kind: "birds", prob: 0.05 },
+      mel: "0:2 2:1 4:1 7:4 | 4:6 r:2 | 5:2 7:2 10:4 | 9:2 7:2 5:4 | 8:2 6:2 10:4 | 8:4 6:4 | 6:2 8:2 11:2 8:2 | 7:8",
+      more: [{ k: "ost", i: "kalimba", o: 1, p: "0..2..1.", v: 0.35, at: 0, up: 1 }] }),
+    void: EPIC({ n: "The Hunger Wakes", bpm: 66, sc: "octatonic", root: 48, prog: [0, 1, 4, 0], solo: "cello", orn: "bend", hero: "brass", ostI: "celesta", oo: 1, ost: "0...2...", breath: 4, ex: { kind: "glitch", prob: 0.04 },
+      mel: "0:4 1:4 | 0:2 3:2 2:4 | 1:4 5:4 | 4:2 3:2 1:4 | 4:4 6:2 7:2 | 8:6 7:2 | 4:2 2:2 1:2 0:2 | 0:8",
+      more: [{ k: "lead", i: "celesta", o: 1, d: 0.12, v: 0.5, at: 2, rev: true }, { k: "pad", i: "tuba", o: -1, v: 0.5, at: 3, voice: "power" }] }),
   };
   for (const [id, song] of Object.entries(CINEMATIC)) SONGS[id]?.unshift(song);
   // Riot's own music for each region, on YouTube (a search: the region's official themes)
@@ -446,7 +472,21 @@
   // Each song's opening, lifted by this many dB (measured: a sparse opening was up to 15 dB under the rest of its song,
   // so at a low volume the music seemed not to start at all): the first notes are heard at once, at most ~1.5 dB under.
   const OPEN_LIFT = {"Hextech Engines": 8, "Hexgate Lullaby": 2, "City of Progress": 1.5, "Chemtech Undercity": 13, "Might of the Empire": 10, "Petricite Vigil": 3.5, "Frostguard Hymn": 2.5, "Under the Ice": 2, "Sun Disc Rising": 6, "Dunes of the Ascended": 4, "Tomb of the Emperors": 0.5, "The Mountain's Ascent": 7.5, "Black Mist": 9.5, "The Harrowing": 6.5, "Serpent Isles at Night": 5.5, "Yordle Mischief": 1, "Toadstool Lullaby": 6, "Emerald Canopy": 3, "Elemental Rite": 4, "Hidden Temple": 2, "Hunger Below": 3.5, "The Watchers": 1};
-  const secGain = (s, level) => SECTION[level] * (level === 0 ? Math.pow(10, (OPEN_LIFT[s.n] || 0) / 20) : 1);
+  const secGain = (s, level) => (s.sec || SECTION)[level] * (level === 0 ? Math.pow(10, (OPEN_LIFT[s.n] || 0) / 20) : 1);
+  // a written theme: "deg:len" notes (scale degrees, len in eighths) and "r:len" rests, bars split by | for reading
+  const MEL = new Map();
+  function parseMel(str) {
+    let m = MEL.get(str);
+    if (m) return m;
+    m = { len: 0, at: new Map(), degs: [] };
+    for (const tok of str.split(/[\s|]+/).filter(Boolean)) {
+      const [d, l] = tok.split(":"), len = +l || 1;
+      if (d !== "r") { m.at.set(m.len, [+d, len]); m.degs.push(+d); }
+      m.len += len;
+    }
+    MEL.set(str, m);
+    return m;
+  }
   const noteOf = (song, deg, oct = 0) => {   // a scale degree (any octave) as MIDI
     const sc = SCALES[song.sc], n = sc.length, o = Math.floor(deg / n), i = ((deg % n) + n) % n;
     return song.root + 12 * (o + oct) + sc[i];
@@ -513,6 +553,7 @@
       const o = p.o || 0;
       switch (p.k) {
         case "lead": degs(p.i, -4, 18, o); break;
+        case "theme": for (const d of parseMel(p.mel).degs) { add(p.i, noteOf(song, d, o)); if (p.dbl) add(p.i, noteOf(song, d, o - 1)); } break;
         case "pad": degs(p.i, 0, 14, o); break;
         case "drone": add(p.i, noteOf(song, 0, o)); add(p.i, noteOf(song, 4, o)); break;
         case "bass": degs(p.i, 0, 10, o); if (p.p.includes("8")) degs(p.i, 0, 10, o + 1); break;
@@ -543,6 +584,17 @@
   }
   function loadSong(song) {
     return Promise.all(songNotes(song).map(([f, m]) => loadNote(f, m)));
+  }
+  const PEAK = new WeakMap();   // where a recording is loudest (seconds in)
+  function peakOf(buf) {
+    let p = PEAK.get(buf);
+    if (p !== undefined) return p;
+    const d = buf.getChannelData(0), w = Math.max(1, Math.floor(buf.sampleRate * 0.03));
+    let best = -1;
+    p = 0;
+    for (let i = 0; i + w <= d.length; i += w) { let e = 0; for (let k = i; k < i + w; k += 4) e += d[k] * d[k]; if (e > best) { best = e; p = i / buf.sampleRate; } }
+    PEAK.set(buf, p);
+    return p;
   }
   const REV = new WeakMap();   // a recording played backwards (a reversed piano or cymbal swelling into the beat)
   function reversed(buf) {
@@ -590,20 +642,21 @@
       this.onEnd = null;
     }
     // -- a song: its own bus (crossfaded), the conductor's balance, and where it is in its music
-    start(song, at) {
+    start(song, at, from = 0) {
       const ctx = this.ctx;
       at = Math.max(at ?? ctx.currentTime, ctx.currentTime);
       if (this.cur) this.stopSong(this.cur, at);
       const fade = ctx.createGain(), bus = ctx.createGain(), send = ctx.createGain();
       fade.gain.setValueAtTime(0, at);
       fade.gain.linearRampToValueAtTime(Math.pow(10, (song.lvl || 0) / 20), at + 0.6);   // (every song as loud as the others; heard at once)
-      bus.gain.value = secGain(song, song.form[0]);
+      const phraseLen = song.prog.length * song.bars * song.steps;
+      bus.gain.value = secGain(song, song.form[Math.floor(from / phraseLen) % song.form.length]);
       send.gain.value = song.verb;
       bus.connect(fade);
       fade.connect(this.out);
       fade.connect(send);
       send.connect(this.verb);
-      const r = { song, bus, fade, send, t: at + 0.05, step: 0, state: [] };
+      const r = { song, bus, fade, send, t: at + 0.05, step: from, state: [] };
       r.stepDur = 60 / song.bpm / 2;   // (a step is an eighth note)
       r.phraseLen = song.prog.length * song.bars * song.steps;
       const once = r.phraseLen * song.form.length;
@@ -612,11 +665,11 @@
       this.cur = r;
       return r;
     }
-    stopSong(r, at) {
+    stopSong(r, at, fade = 2.2) {
       const g = r.fade.gain;
       g.cancelScheduledValues(at);
       g.setValueAtTime(Math.max(g.value, 0.0001), at);
-      g.exponentialRampToValueAtTime(0.0001, at + 2.2);
+      g.exponentialRampToValueAtTime(0.0001, at + fade);
       if (this.live) setTimeout(() => { r.fade.disconnect(); r.send.disconnect(); }, (at - this.ctx.currentTime + 4) * 1000);
       if (this.cur === r) this.cur = null;
     }
@@ -631,6 +684,10 @@
         r.t += r.stepDur;
         r.step++;
       }
+    }
+    pos(r) {   // for the panel: [seconds heard so far, the song's length]
+      const heard = r.step - Math.max(0, (r.t - this.ctx.currentTime) / r.stepDur);
+      return [Math.max(0, heard) * r.stepDur, r.endStep * r.stepDur];
     }
     where(r) {   // for the panel: which part of the song (0 quiet .. 3 everything)
       const ph = Math.floor(r.step / r.phraseLen);
@@ -697,6 +754,17 @@
         { legato: part.long && t - st.end < 0.08, orn: this.orn(r, part, deg, dur) });
       st.end = t + dur;
     }
+    // the region's own written theme: a solo voice first, then the strings in octaves, then the horns and everyone
+    theme(r, part, st, step, t, vol) {
+      const mel = parseMel(part.mel), n = mel.at.get(step % mel.len);
+      if (!n) return;
+      const [deg, len] = n, dur = len * r.stepDur * 1.03, inPh = step % r.phraseLen;
+      const arc = 0.92 + 0.16 * Math.sin(Math.PI * inPh / r.phraseLen);
+      const o = { legato: t - st.end < 0.08, orn: this.orn(r, part, deg, dur) };
+      this.voice(r, part, deg, t, dur, vol * arc * (len >= 4 ? 1.06 : 1), o);
+      if (part.dbl) this.sound(r, part, noteOf(r.song, deg, (part.o || 0) - 1), t + 0.01, dur, vol * 0.75, { legato: o.legato });
+      st.end = t + dur;
+    }
     voice(r, part, deg, t, dur, vol, o) {
       this.sound(r, part, noteOf(r.song, deg, part.o || 0), t, dur, vol, o);
     }
@@ -709,8 +777,21 @@
       const dyn = DYN[level];
       if (inPh === 0 && step) {   // a new section: the conductor's balance follows it over a bar
         const g = r.bus.gain;
-        g.setValueAtTime(secGain(s, prev), t);
-        g.linearRampToValueAtTime(secGain(s, level), t + s.steps * r.stepDur);
+        if (s.big && level === 3 && prev < 3) g.setValueAtTime(secGain(s, level), t);   // (the climax lands all at once)
+        else {
+          g.setValueAtTime(secGain(s, prev), t);
+          g.linearRampToValueAtTime(secGain(s, level), t + s.steps * r.stepDur);
+        }
+      }
+      // a held breath before the climax: the band stops dead for a beat (the hall rings on, the cymbal swells), then hits
+      const held = s.breath ?? 2;
+      if (s.big && held && next === 3 && level < 3 && inPh >= r.phraseLen - held) {
+        if (inPh === r.phraseLen - held) {
+          const g = r.bus.gain;
+          g.setValueAtTime(secGain(s, level), t);
+          g.linearRampToValueAtTime(secGain(s, level) * 0.06, t + Math.min(0.12, r.stepDur * 0.5));
+        }
+        return;
       }
       s.parts.forEach((p, idx) => {
         if (level < (p.at || 0) || level > (p.up ?? 9)) return;
@@ -752,6 +833,7 @@
             return;
           }
           case "lead": this.lead(r, p, r.state[idx], step, hum(), local, v); return;
+          case "theme": this.theme(r, p, r.state[idx], step, hum(), v); return;
           case "perc": {
             const ch = p.p[step % p.p.length];
             if (ch !== "x" && ch !== "X" && ch !== "r") return;
@@ -911,26 +993,29 @@
         default: break;
       }
     }
-    crash(r, t, v) {   // a suspended cymbal: the soundfont's reversed cymbal, played the right way round
+    crash(r, t, v) {   // a suspended cymbal: the soundfont's reversed cymbal, played the right way round, from its strike
       const got = this.choose(INST.revcym[0], 60, t - 9);
       if (!got) return;
-      const s = this.ctx.createBufferSource(), g = this.ctx.createGain();
-      s.buffer = reversed(got[1]);
-      g.gain.value = 0.17 * Math.min(1.2, v);
+      const buf = reversed(got[1]), s = this.ctx.createBufferSource(), g = this.ctx.createGain();
+      s.buffer = buf;
+      g.gain.value = 0.55 * Math.min(1.2, v);
       s.connect(g);
       g.connect(r.bus);
-      s.start(t);
+      s.start(t, peakOf(buf));   // (the recording swells for a second and a half first: the crash starts at its loudest)
     }
-    swell(r, at) {   // a reversed cymbal, timed to end on `at`
+    swell(r, at) {   // a cymbal rising to `at` (only the recording's rise: after its peak it dies away)
       const got = this.choose(INST.revcym[0], 60, at - 9), ctx = this.ctx;
       if (!got) return;
-      const buf = got[1], s = ctx.createBufferSource(), g = ctx.createGain();
+      const buf = got[1], peak = peakOf(buf), s = ctx.createBufferSource(), g = ctx.createGain();
       s.buffer = buf;
-      g.gain.value = 0.16;
+      const start = Math.max(ctx.currentTime, at - peak);
+      g.gain.setValueAtTime(0.7, start);
+      g.gain.linearRampToValueAtTime(1.3, at);
+      g.gain.linearRampToValueAtTime(0, at + 0.04);
       s.connect(g);
-      g.connect(r.bus);
-      const start = Math.max(ctx.currentTime, at - buf.duration);
-      s.start(start, Math.max(0, buf.duration - (at - start)));
+      g.connect(r.fade);   // (around the band's bus: it rises through the held breath)
+      s.start(start, Math.max(0, peak - (at - start)));
+      s.stop(at + 0.05);
     }
     // -- now and then, something of the place, played by the orchestra (or the birds)
     extra(r, kind, t, local) {
@@ -1032,11 +1117,32 @@
     else play();
     paint();
   }
+  // where it is in the song, and a jump to anywhere in it (to the start of the nearest chord, so the harmony is whole)
+  function position() {   // [seconds, length] or null
+    if (src === "riot") {
+      if (!yt.ready || !yt.vid) return null;
+      try { const d = yt.player.getDuration(); return d ? [yt.player.getCurrentTime() || 0, d] : null; } catch (e) { return null; }
+    }
+    return player?.cur && playing ? player.pos(player.cur) : null;
+  }
+  function seek(frac) {
+    frac = Math.max(0, Math.min(0.999, frac));
+    if (src === "riot") {
+      if (!yt.ready) return;
+      try { const d = yt.player.getDuration(); if (d) { yt.player.seekTo(d * frac, true); yt.held = false; yt.player.playVideo(); } } catch (e) { /* */ }
+      return;
+    }
+    if (!player?.cur || !playing) return;
+    const r = player.cur, song = r.song, chord = song.steps * song.bars, now = ctx.currentTime;
+    const step = Math.min(r.endStep - chord, Math.round(frac * r.endStep / chord) * chord);
+    player.stopSong(r, now, 0.15);   // (what was already on its way fades in a moment)
+    player.start(song, now + 0.06, Math.max(0, step));
+    paintPanel();
+  }
   function tick() {
     if (!player || !playing || src !== "orchestra") return;
     if (region !== themeId()) { if (player.cur) player.stopSong(player.cur, ctx.currentTime); startSong(themeId(), ctx.currentTime + 0.1); }
     player.schedule(ctx.currentTime + LOOK());
-    if (popEl && Math.random() < 0.1) paintPanel();
   }
   function play() {
     if (!allowed() || playing) return paint();
@@ -1239,7 +1345,7 @@
     if (loading) return "Tuning the orchestra (loading the instruments)...";
     if (!playing) return "Starts with your next click on the page";
     const r = player?.cur;
-    return r ? ["Quiet opening", "Building", "Full", "Everything: the climax"][player.where(r)] : "Playing";
+    return r ? (r.song.labels || ["Quiet opening", "Building", "Full", "Everything: the climax"])[player.where(r)] : "Playing";
   }
   const curTitle = (id = themeId()) => (src === "riot" ? riotOf(id)[riotIdx(id)][1] : songsOf(id)[songIdx(id)].n);
   function paint() {
@@ -1260,8 +1366,22 @@
     });
     paintPanel();
   }
-  let popEl = null, popFor = null;
+  let popEl = null, popFor = null, posTimer = 0, seeking = false;
+  const clock = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+  function paintPos() {   // the position slider follows the song (not while you're dragging it)
+    if (!popEl) return;
+    const sk = popEl.querySelector(".mu-seek"), p = position();
+    sk.disabled = !p;
+    popEl.querySelector(".mu-time").textContent = p ? `${clock(p[0])} / ${clock(p[1])}` : "0:00 / 0:00";
+    if (p && !seeking && document.activeElement !== sk) {
+      const v = String(Math.round(1000 * p[0] / p[1]));
+      if (sk.value !== v) { sk.value = v; window.fxFill?.(sk); }
+    }
+    const st = popEl.querySelector(".mu-state"), t = status();
+    if (st.textContent !== t) st.textContent = t;
+  }
   function closePanel() {
+    clearInterval(posTimer);
     if (!popEl) return;
     popEl.remove();
     popEl = null;
@@ -1293,6 +1413,8 @@
         <button type="button" role="radio" data-src="riot" title="Riot's own League of Legends music for the region, played by YouTube's player from Riot's channels">Official League music</button></div>
       <div class="mu-row"><select class="mu-song" aria-label="Song"></select>
         <button type="button" class="mu-next" title="Skip to the region's next song"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l7 5-7 5z"/><path d="M12 3v10"/></svg>Next</button></div>
+      <div class="mu-row mu-seekrow"><input type="range" class="mu-seek" min="0" max="1000" step="1" value="0" aria-label="Position in the song">
+        <span class="mu-time" aria-hidden="true">0:00 / 0:00</span></div>
       <div class="mu-row"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h3l4-3v10l-4-3H2z"/><path d="M11.5 5.5a3.5 3.5 0 0 1 0 5"/></svg>
         <input type="range" class="mu-vol" min="0" max="100" step="1" aria-label="Volume"><span class="mu-volv"></span></div>
       <div class="mu-state" aria-live="polite"></div>
@@ -1305,6 +1427,17 @@
     popEl.querySelector(".mu-next").addEventListener("click", () => { if (!on) setOn(true); nextSong(false); if (!playing) play(); });
     const range = popEl.querySelector(".mu-vol");
     range.addEventListener("input", () => setVolume(range.value / 100));
+    const sk = popEl.querySelector(".mu-seek");
+    sk.addEventListener("pointerdown", () => { seeking = true; });
+    sk.addEventListener("input", () => {   // (while dragging: the time it will jump to)
+      seeking = true;
+      const p = position();
+      if (p) popEl.querySelector(".mu-time").textContent = `${clock(p[1] * sk.value / 1000)} / ${clock(p[1])}`;
+    });
+    sk.addEventListener("change", () => { seeking = false; if (!on) setOn(true); seek(sk.value / 1000); });
+    sk.addEventListener("pointerup", () => { setTimeout(() => { seeking = false; }, 50); });
+    clearInterval(posTimer);
+    posTimer = setInterval(paintPos, 250);
     placePanel();
     document.getElementById("acp-tip")?.classList.remove("on");   // (fx.js's tooltip bubble, if it's showing)
     paint();
@@ -1328,6 +1461,7 @@
     if (document.activeElement !== range && range.value !== String(Math.round(vol * 100))) { range.value = String(Math.round(vol * 100)); window.fxFill?.(range); }
     popEl.querySelector(".mu-volv").textContent = `${Math.round(vol * 100)}%`;
     popEl.querySelector(".mu-state").textContent = status();
+    paintPos();
     const a = popEl.querySelector(".mu-official");
     a.href = riot ? `https://www.youtube.com/watch?v=${riotOf(id)[i][0]}` : OFFICIAL(name);
     a.innerHTML = riot ? `Open "${esc(list[i])}" on YouTube <span aria-hidden="true">&#8599;</span>` : `More of Riot's ${esc(name)} music <span aria-hidden="true">&#8599;</span>`;
@@ -1349,7 +1483,9 @@
 .mu-pop .mu-song { flex: 1; min-width: 0; }
 .mu-pop .mu-next { display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; height: var(--ctl-sm, 28px); }
 .mu-pop .mu-next svg { width: 12px; height: 12px; fill: currentColor; stroke: currentColor; stroke-width: 1.6; }
-.mu-pop .mu-vol { flex: 1; min-width: 0; }
+.mu-pop .mu-vol, .mu-pop .mu-seek { flex: 1; min-width: 0; }
+.mu-pop .mu-seek:disabled { opacity: .45; }
+.mu-pop .mu-time { min-width: 6.6em; text-align: right; color: var(--text-dim, #8c8a82); font-variant-numeric: tabular-nums; font-size: 12px; }
 .mu-pop .mu-volv { width: 3.2em; text-align: right; color: var(--text-dim, #8c8a82); font-variant-numeric: tabular-nums; }
 .mu-pop .mu-state { color: var(--text-dim, #8c8a82); min-height: 1.3em; margin: 2px 0 8px; }
 .mu-pop .mu-official { color: var(--energy, #0ac8b9); text-decoration: none; }
@@ -1445,8 +1581,7 @@
     }
     out.connect(to);
     const p = new Player(off, out);
-    const r = p.start(song, 0);
-    if (opt.from) { r.step = opt.from; r.bus.gain.value = secGain(song, song.form[Math.floor(opt.from / r.phraseLen) % song.form.length]); }
+    p.start(song, 0, opt.from || 0);
     p.schedule(seconds);
     const buf = await off.startRendering();
     let sum = 0, peak = 0, bad = 0;
