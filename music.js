@@ -28,6 +28,7 @@
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return;
   const KEY = "acp-music", HINT = "acp-music-hint3", VOL_KEY = "acp-music-vol", SONG_KEY = "acp-music-song";
+  const SRC_KEY = "acp-music-src";
   const DEFAULT_VOL = 0.35;   // (half as loud as the first version's default: gain 2 * v * v)
   const root = document.documentElement;
   const readLS = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
@@ -364,8 +365,79 @@
           { k: "pad", i: "tuba", o: -1, v: 0.6, at: 3, voice: "power" }, { k: "perc", i: "taiko", m: 38, p: "x...............", v: 1, at: 3 }] },
     ],
   };
+  // A trailer cue for each region, first in its list: strings and a taiko heartbeat from the first bar, the
+  // region's own voice over them, then the choir and the drums, and at the top the horns and the whole band.
+  const CINE = (o) => ({ n: o.n, lvl: o.lvl ?? 1.5, bpm: o.bpm, steps: 8, sc: o.sc, root: o.root, prog: o.prog, bars: 2, verb: o.verb ?? 0.42,
+    form: [0, 1, 2, 3, 2, 3, 3, 1], big: true, tex: o.tex, ex: o.ex,
+    parts: [
+      { k: "pad", i: o.pad || "strings", o: -1, v: 0.7, at: 0, voice: "full" },
+      { k: "drone", i: "contrabass", o: -2, v: 0.7, at: 0 },
+      { k: "ost", i: o.ostI || "trem", o: 0, p: o.ost || "0.1.2.1.", v: 0.55, at: 0, len: 0.9 },
+      { k: "perc", i: "taiko", m: 41, p: o.beat || "x.......x.x.....", v: 0.65, at: 0 },
+      { k: "lead", i: o.color, o: o.co ?? 1, d: o.cd ?? 0.24, v: 0.9, at: 1, up: 2, long: true, orn: o.orn, op: 0.25 },
+      { k: "bass", i: "cello", o: -2, p: o.bass || "x.x.x.xx", v: 0.8, at: 1 },
+      { k: "perc", i: "timp", tune: true, o: -2, p: "x...x...", v: 0.75, at: 2 },
+      { k: "pad", i: "choir", o: 0, v: 0.6, at: 2 },
+      { k: "perc", i: "taiko", m: 45, p: o.drums || "x..x..x.x.x.x...", v: 0.95, at: 2 },
+      { k: "perc", i: "tom", m: 50, p: "..............xx", v: 0.5, at: 3 },
+      { k: "lead", i: o.hero || "horn", o: o.ho ?? 0, d: 0.15, v: 1, at: 3, long: true, leaps: true },
+      { k: "stab", i: "brass", o: 0, p: o.stab || "x.....x.", v: 0.6, at: 3 },
+      { k: "perc", i: "timp", tune: true, o: -2, p: "...............r", v: 0.6, at: 3 },
+      { k: "impact", i: "brass", o: 0, v: 0.85, at: 3 },
+      ...(o.more || []),
+    ] });
+  const CINEMATIC = {
+    hextech: CINE({ n: "Arcane Ascendant", bpm: 92, sc: "minor", root: 50, prog: [0, 5, 2, 6], color: "cello", co: 0, orn: "bend", ex: { kind: "spark", prob: 0.04 },
+      more: [{ k: "ost", i: "celesta", o: 1, p: "0123.21.", v: 0.45, at: 1 }] }),
+    piltover: CINE({ n: "The Hexgates Open", bpm: 100, sc: "lydian", root: 55, prog: [0, 5, 3, 4], color: "trumpet", co: 0, hero: "brass", ostI: "pizz", ost: "0.1.2.1.", ex: { kind: "fanfare", prob: 0.02 },
+      more: [{ k: "ost", i: "harp", o: 0, p: "01231321", v: 0.45, at: 1 }] }),
+    zaun: CINE({ n: "The Undercity Rises", bpm: 96, sc: "phrygian", root: 52, prog: [0, 0, 1, 6], color: "cello", co: 0, orn: "bend", hero: "trombone", ex: { kind: "drip", prob: 0.05 },
+      more: [{ k: "stab", i: "distgtr", o: -1, p: "x..x..x.", v: 0.45, at: 2, voice: "power" }, { k: "perc", i: "agogo", m: 55, p: "......x.", v: 0.4, at: 1 }] }),
+    noxus: CINE({ n: "Blood of the Empire", lvl: 0, bpm: 84, sc: "harmonic", root: 48, prog: [0, 5, 4, 0], color: "trombone", co: 0, hero: "brass", drums: "X..x..x.X.x.x.x.", stab: "x..x..x.",
+      more: [{ k: "perc", i: "taiko", m: 38, p: "x...x...x...x.x.", v: 1, at: 1 }, { k: "pad", i: "tuba", o: -1, v: 0.55, at: 3, voice: "power" }] }),
+    demacia: CINE({ n: "For Demacia", bpm: 96, sc: "major", root: 53, prog: [0, 4, 5, 3], color: "horn", co: 0, hero: "trumpet", ex: { kind: "fanfare", prob: 0.02 },
+      more: [{ k: "ost", i: "harp", o: 0, p: "0.2.1.3.", v: 0.4, at: 1 }] }),
+    freljord: CINE({ n: "The Iceborn March", bpm: 80, sc: "minor", root: 50, prog: [0, 6, 5, 4], color: "cello", co: 0, tex: WIND(0.25), ex: { kind: "ice", prob: 0.04 },
+      more: [{ k: "pad", i: "oohs", o: 0, v: 0.45, at: 1, up: 1 }] }),
+    ionia: CINE({ n: "Blades of the First Lands", bpm: 88, sc: "insen", root: 52, prog: [0, 3, 2, 0], color: "shaku", co: 0, orn: "bend", ex: { kind: "chime", prob: 0.03 },
+      more: [{ k: "ost", i: "koto", o: 0, p: "0.2.1.3.", v: 0.5, at: 1 }] }),
+    shurima: CINE({ n: "Return of the Sun Emperor", bpm: 90, sc: "hijaz", root: 50, prog: [0, 1, 0, 6], color: "shanai", co: 0, orn: "turn", hero: "brass", tex: WIND(0.2),
+      more: [{ k: "ost", i: "sitar", o: 0, p: "0.0.1.2.", v: 0.5, at: 1 }] }),
+    targon: CINE({ n: "Climb to the Stars", bpm: 76, sc: "lydian", root: 50, prog: [0, 1, 5, 4], color: "choir", co: 0, ex: { kind: "shooting", prob: 0.03 },
+      more: [{ k: "ost", i: "tubular", o: 0, p: "0.......2.......", v: 0.45, at: 1 }] }),
+    shadowisles: CINE({ n: "The Black Mist Falls", bpm: 78, sc: "harmonic", root: 49, prog: [0, 5, 3, 4], color: "violin", co: 0, orn: "bend", hero: "trombone", ex: { kind: "toll", every: 8 },
+      more: [{ k: "pad", i: "organ", o: -1, v: 0.45, at: 2 }] }),
+    bilgewater: CINE({ n: "Battle on Butcher's Bridge", bpm: 104, sc: "dorian", root: 50, prog: [0, 6, 3, 4], color: "fiddle", co: 0, orn: "grace", hero: "brass", tex: SEA(0.25), ex: { kind: "bell", prob: 0.02 },
+      more: [{ k: "stab", i: "accordion", o: 0, p: "..x...x.", v: 0.5, at: 1 }] }),
+    bandle: CINE({ n: "Small Heroes, Big Adventure", bpm: 112, sc: "major", root: 60, prog: [0, 3, 4, 5], color: "piccolo", co: 0, ostI: "pizz", ost: "0.1.2.1.", beat: "x.......x.......", ex: { kind: "boing", prob: 0.03 },
+      more: [{ k: "ost", i: "bassoon", o: -1, p: "0...2...", v: 0.5, at: 1 }] }),
+    ixtal: CINE({ n: "Heart of the Jungle", bpm: 98, sc: "dorian", root: 52, prog: [0, 3, 6, 4], color: "panflute", co: 0, drums: "x.xx..x.x.x..xx.", ex: { kind: "birds", prob: 0.04 },
+      more: [{ k: "ost", i: "marimba", o: 0, p: "01.2.10.", v: 0.5, at: 1 }] }),
+    void: CINE({ n: "The Hunger Wakes", bpm: 70, sc: "octatonic", root: 48, prog: [0, 1, 4, 0], color: "cello", co: -1, orn: "bend", hero: "brass", ho: -1, ex: { kind: "glitch", prob: 0.03 },
+      more: [{ k: "lead", i: "celesta", o: 1, d: 0.12, v: 0.5, at: 2, rev: true }] }),
+  };
+  for (const [id, song] of Object.entries(CINEMATIC)) SONGS[id]?.unshift(song);
   // Riot's own music for each region, on YouTube (a search: the region's official themes)
   const OFFICIAL = (name) => `https://www.youtube.com/results?search_query=${encodeURIComponent(`League of Legends ${name} theme official music`)}`;
+  // Riot's own music for each region, from Riot's own uploads on YouTube (the League of Legends channels, its music
+  // label's "League Of Legends - Topic"; each one checked to play when embedded): the region's theme where Riot made one, else the themes of its
+  // champions. [video id, title]
+  const RIOT = {
+    hextech: [["WkhNPnByda8", "Viktor, the Herald of the Arcane"]],
+    piltover: [["itK7gvvxxDs", "Caitlyn, the Sheriff of Piltover"], ["9x2Bt-BQSNI", "Mel, the Soul's Reflection"]],
+    zaun: [["jDXCgs5SRfw", "Zeri, the Spark of Zaun"], ["3v7ZGvXmSUA", "Renata Glasc, the Chem-Baroness"]],
+    noxus: [["5wi3_ILQIPE", "Welcome to Noxus"], ["HyRJSmTV1zc", "Whispers & Memories"]],
+    demacia: [["8aluBPpzCHc", "Demacia Rising"], ["IAtPS0qc770", "Shyvana, the Half-Dragon"]],
+    freljord: [["dngwUyqXXt8", "Ornn, the Fire below the Mountain"]],
+    ionia: [["6FlWvjg95sc", "Yone, the Unforgotten"], ["xveLPYLJsU4", "Hwei, the Visionary"]],
+    shurima: [["gSiHuLMJZyI", "Shurima (login theme)"], ["B_zRgxJ5TW8", "Shurima: Rise of the Ascended"], ["IXiLPnfPoHI", "Shurima: Descent into the Tomb"]],
+    targon: [["NQIeAbFT4Kc", "Aphelios, the Weapon of the Faithful"]],
+    shadowisles: [["TCQ9MEZL1Y4", "Viego, the Ruined King"]],
+    bilgewater: [["xiCXFXIFqGA", "Nilah, the Joy Unbound"]],
+    bandle: [["T1jXFSj4pTM", "Yuumi, the Magical Cat"]],
+    ixtal: [["2CpCMaU-rpM", "Qiyana, Empress of the Elements"], ["UyLp9OBU54A", "Milio, the Gentle Flame"]],
+    void: [["Ie2ia4kyRx4", "Bel'Veth, the Empress of the Void"]],
+  };
 
   const rnd = (a, b) => a + Math.random() * (b - a);
   const pick = (xs) => xs[Math.floor(Math.random() * xs.length)];
@@ -504,7 +576,7 @@
 
   // ------------------------------------------------------------------------------------- the player
   // One Player per audio context: it schedules a song's notes a little ahead of time (realtime: a timer asks
-  // every 60 ms for the next 0.3 s; a test render asks once for the whole length).
+  // every 100 ms for the next second, 2.5 s in a background tab; a test render asks once for the whole length).
   class Player {
     constructor(ctx, out) {
       this.ctx = ctx;
@@ -523,8 +595,8 @@
       at = Math.max(at ?? ctx.currentTime, ctx.currentTime);
       if (this.cur) this.stopSong(this.cur, at);
       const fade = ctx.createGain(), bus = ctx.createGain(), send = ctx.createGain();
-      fade.gain.setValueAtTime(0.0001, at);
-      fade.gain.exponentialRampToValueAtTime(Math.pow(10, (song.lvl || 0) / 20), at + 2);   // (every song as loud as the others)
+      fade.gain.setValueAtTime(0, at);
+      fade.gain.linearRampToValueAtTime(Math.pow(10, (song.lvl || 0) / 20), at + 0.6);   // (every song as loud as the others; heard at once)
       bus.gain.value = secGain(song, song.form[0]);
       send.gain.value = song.verb;
       bus.connect(fade);
@@ -889,19 +961,27 @@
   let picking = false;   // (your League client is in champ select: it plays its own music then)
   let chosen = {};   // region -> the song playing (or picked) there
   try { chosen = JSON.parse(readLS(SONG_KEY) || "{}") || {}; } catch (e) { chosen = {}; }
+  let src = readLS(SRC_KEY) === "riot" ? "riot" : "orchestra";   // what plays: the site's orchestra, or Riot's own music
   const tab = Math.random().toString(36).slice(2);
   const chan = "BroadcastChannel" in window ? new BroadcastChannel("acp-music") : null;
   const themeId = () => (window.ACPTheme?.current?.() || root.dataset.theme || "hextech");
   const songsOf = (id) => SONGS[id] || SONGS.hextech;
   const songIdx = (id) => { const n = songsOf(id).length, i = chosen[id] | 0; return ((i % n) + n) % n; };
+  const riotOf = (id) => RIOT[id] || RIOT.hextech;
+  const riotIdx = (id) => { const n = riotOf(id).length, i = chosen[`riot:${id}`] | 0; return ((i % n) + n) % n; };
   const regionName = (id = themeId()) => window.ACPTheme?.THEMES?.find((t) => t.id === id)?.name || "this region";
-  const allowed = () => on && ours && !picking && !document.hidden && !root.classList.contains("in-game");
+  // (it keeps playing while the window is behind another or minimized: it rests only when you turn it off, in
+  // champ select and while your game runs, and in all but the one of the site's tabs you used last)
+  const allowed = () => on && ours && !picking && !root.classList.contains("in-game");
   const gainFor = (v) => 2 * v * v;   // (the slider feels even from quiet to loud; 35%, the default, is gain 0.25)
+  // how far ahead the notes are put in the audio thread's hands: a busy page (a redraw, a page loading) can hold up
+  // the page's own timers for a moment, never the music; a page in the background is woken only once a second
+  const LOOK = () => (document.hidden ? 2.5 : 1.0);
   function build() {
     if (ctx) return true;
-    try { ctx = new AC({ latencyHint: "playback" }); } catch (e) { return false; }
+    try { ctx = new AC({ latencyHint: "balanced" }); } catch (e) { return false; }
     master = ctx.createGain();
-    master.gain.value = 0.0001;
+    master.gain.value = 0;
     const comp = ctx.createDynamicsCompressor();   // (a soft limiter: nothing ever jumps out)
     comp.threshold.value = -18;
     comp.ratio.value = 3;
@@ -910,7 +990,7 @@
     master.connect(comp);
     comp.connect(ctx.destination);
     player = new Player(ctx, master);
-    player.onEnd = () => nextSong(true);
+    player.onEnd = (t) => nextSong(true, t);
     return true;
   }
   let want = "";   // (the song asked for last: a slow load that finishes late doesn't start an older one)
@@ -923,56 +1003,63 @@
     await Promise.race([loadSong(song), new Promise((res) => setTimeout(res, 4000))]);   // (a slow connection waits 4 s at most: notes still coming join in as they arrive)
     if (want !== key) return;
     loading = false;
-    if (!playing || !player) return paintPanel();
+    if (!playing || !player || src !== "orchestra") return paintPanel();
     player.start(song, Math.max(ctx.currentTime + 0.05, at ?? 0));
     const later = songsOf(id)[(songIdx(id) + 1) % songsOf(id).length];   // (the next one, ready in the background)
-    loadSong(song).then(() => setTimeout(() => loadSong(later), 6000));
+    loadSong(song).then(() => setTimeout(() => loadSong(later), 3000));
     paintPanel();
   }
-  function nextSong(auto) {
+  // the next song: at the end of one, the next begins on the beat it ended on (it was loaded meanwhile)
+  function nextSong(auto, t) {
     const id = themeId();
+    if (src === "riot") { chosen[`riot:${id}`] = riotIdx(id) + 1; writeLS(SONG_KEY, JSON.stringify(chosen)); riotPlay(); return paint(); }
     chosen[id] = songIdx(id) + 1;
     writeLS(SONG_KEY, JSON.stringify(chosen));
-    if (player?.cur) player.stopSong(player.cur, ctx.currentTime);
-    if (playing) startSong(id, ctx.currentTime + (auto ? 0.4 : 0.6));
+    if (!ctx) return paint();
+    const at = auto && t ? Math.max(t, ctx.currentTime) : ctx.currentTime;
+    if (player?.cur) player.stopSong(player.cur, at);
+    if (playing) startSong(id, at + (auto ? 0.02 : 0.2));
     paint();
   }
   function chooseSong(i) {
     const id = themeId();
-    chosen[id] = i;
+    chosen[src === "riot" ? `riot:${id}` : id] = i;
     writeLS(SONG_KEY, JSON.stringify(chosen));
+    if (src === "riot") { if (!on) setOn(true); else riotPlay(); return paint(); }
     if (player?.cur) player.stopSong(player.cur, ctx.currentTime);
     if (!on) setOn(true);
-    else if (playing) startSong(id, ctx.currentTime + 0.6);
+    else if (playing) startSong(id, ctx.currentTime + 0.2);
     else play();
     paint();
   }
   function tick() {
-    if (!player || !playing) return;
-    if (region !== themeId()) { if (player.cur) player.stopSong(player.cur, ctx.currentTime); startSong(themeId(), ctx.currentTime + 0.3); }
-    player.schedule(ctx.currentTime + 0.3);
+    if (!player || !playing || src !== "orchestra") return;
+    if (region !== themeId()) { if (player.cur) player.stopSong(player.cur, ctx.currentTime); startSong(themeId(), ctx.currentTime + 0.1); }
+    player.schedule(ctx.currentTime + LOOK());
     if (popEl && Math.random() < 0.1) paintPanel();
   }
   function play() {
-    if (!allowed() || playing || !build()) return paint();
+    if (!allowed() || playing) return paint();
+    if (src === "riot") return yt.playing || yt.held ? paint() : riotPlay();   // (held: you paused it in its own player)
+    if (!build()) return paint();
     // (the browser lets it start only after a click or a key press: until then resume() waits, and begins then)
     if (ctx.state !== "running") { ctx.resume().then(begin, () => {}); return paint(); }
     begin();
   }
   function begin() {
-    if (playing || !ctx || ctx.state !== "running") return paint();
-    if (!allowed()) {   // (turned off, hidden or a game started while it was waiting)
+    if (playing || !ctx || ctx.state !== "running" || src !== "orchestra") return paint();
+    if (!allowed()) {   // (turned off, or a game started while it was waiting)
       ctx.suspend().catch(() => {});
       return paint();
     }
     playing = true;
     if (!player.cur || region !== themeId()) startSong(themeId(), ctx.currentTime + 0.05);
-    const g = master.gain;
-    g.cancelScheduledValues(ctx.currentTime);
-    g.setValueAtTime(Math.max(g.value, 0.0001), ctx.currentTime);
-    g.exponentialRampToValueAtTime(Math.max(0.0001, gainFor(vol)), ctx.currentTime + 2.5);
+    const g = master.gain, now = ctx.currentTime;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.linearRampToValueAtTime(gainFor(vol), now + 0.3);   // (heard at once: no slow swell from silence)
     clearInterval(timer);
-    timer = setInterval(tick, 60);
+    timer = setInterval(tick, 100);
     tick();
     chan?.postMessage({ t: "play", tab });
     hint();
@@ -981,13 +1068,14 @@
   function pause() {
     clearInterval(timer);
     timer = 0;
-    if (!ctx || !playing) return paint();
+    riotPause();
+    if (!ctx || !playing) { playing = false; return paint(); }
     playing = false;
     const g = master.gain, now = ctx.currentTime;
     g.cancelScheduledValues(now);
-    g.setValueAtTime(Math.max(g.value, 0.0001), now);
-    g.exponentialRampToValueAtTime(0.0001, now + 0.8);
-    setTimeout(() => { if (!playing && ctx.state === "running") ctx.suspend().catch(() => {}); }, 900);
+    g.setValueAtTime(g.value, now);
+    g.linearRampToValueAtTime(0, now + 0.5);
+    setTimeout(() => { if (!playing && ctx.state === "running") ctx.suspend().catch(() => {}); }, 650);
     paint();
   }
   const update = () => (allowed() ? play() : pause());
@@ -1001,13 +1089,126 @@
     vol = Math.max(0, Math.min(1, v));
     writeLS(VOL_KEY, String(Math.round(vol * 100) / 100));
     syncVol();
-    if (ctx && playing) {
+    if (yt.ready) yt.player.setVolume(ytVol());
+    if (ctx && playing && src === "orchestra") {
       const g = master.gain, now = ctx.currentTime;
       g.cancelScheduledValues(now);
-      g.setValueAtTime(Math.max(g.value, 0.0001), now);
-      g.exponentialRampToValueAtTime(Math.max(0.0001, gainFor(vol)), now + 0.15);
+      g.setValueAtTime(g.value, now);
+      g.linearRampToValueAtTime(gainFor(vol), now + 0.08);
     }
   }
+  function setSource(s) {   // the orchestra or Riot's music: the one stops, the other starts
+    if (s === src) return paint();
+    const was = playing || (src === "riot" && yt.playing);
+    pause();
+    src = s;
+    writeLS(SRC_KEY, s);
+    if (s === "orchestra") riotHide();
+    if (!on) setOn(true);
+    else if (was || allowed()) play();
+    paint();
+  }
+
+  // ------------------------------------------------------------------- Riot's own music, by YouTube's player
+  // Played from Riot's own uploads (League of Legends' channels and its music label's), through YouTube's
+  // embedded player: the music isn't copied or hosted here. The player stays in sight while it plays, as YouTube
+  // asks of embedded players, in a small card in the corner; closing the card goes back to the site's orchestra.
+  const yt = { api: null, player: null, ready: false, playing: false, el: null, vid: "", failed: 0, held: false, pausing: false };
+  const ytVol = () => Math.round(100 * vol * vol);   // (Riot's mixes are far louder than the orchestra: the same curve keeps 35% gentle)
+  function ytApi() {
+    if (yt.api) return yt.api;
+    yt.api = new Promise((res, rej) => {
+      if (window.YT?.Player) return res(window.YT);
+      const prev = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => { try { prev?.(); } catch (e) { /* */ } res(window.YT); };
+      const s = document.createElement("script");
+      s.src = "https://www.youtube.com/iframe_api";
+      s.async = true;
+      s.onerror = () => { yt.api = null; rej(new Error("YouTube's player didn't load")); };
+      document.head.append(s);
+    });
+    return yt.api;
+  }
+  function riotCard() {
+    if (yt.el) return yt.el;
+    styles();
+    yt.el = document.createElement("div");
+    yt.el.className = "mu-yt";
+    yt.el.hidden = true;
+    yt.el.innerHTML = `<div class="mu-yt-bar"><svg class="i" viewBox="0 0 16 16" aria-hidden="true">${NOTE}</svg><span class="mu-yt-t"></span>
+      <button type="button" class="mu-yt-next" title="Next track" aria-label="Next track"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l7 5-7 5z"/><path d="M12 3v10"/></svg></button>
+      <button type="button" class="mu-yt-x" title="Close: back to the site's orchestra" aria-label="Close Riot's music">&times;</button></div>
+      <div class="mu-yt-frame"><div id="mu-yt-player"></div></div>`;
+    document.body.append(yt.el);
+    yt.el.querySelector(".mu-yt-x").addEventListener("click", () => setSource("orchestra"));
+    yt.el.querySelector(".mu-yt-next").addEventListener("click", () => nextSong(false));
+    return yt.el;
+  }
+  function riotTitle() {
+    const t = riotOf(themeId())[riotIdx(themeId())];
+    const el = yt.el?.querySelector(".mu-yt-t");
+    if (el) el.textContent = `${regionName()} · ${t[1]}`;
+  }
+  async function riotPlay() {
+    if (src !== "riot" || !allowed()) return paint();
+    yt.held = false;
+    if (ctx && playing) { playing = false; clearInterval(timer); master.gain.setValueAtTime(0, ctx.currentTime); }   // (the orchestra rests)
+    const card = riotCard();
+    card.hidden = false;
+    riotTitle();
+    chan?.postMessage({ t: "play", tab });
+    try { await ytApi(); } catch (e) { return riotFail(); }
+    if (src !== "riot" || !allowed()) return riotPause();
+    const id = themeId(), vid = riotOf(id)[riotIdx(id)][0];
+    if (!yt.player) {
+      yt.vid = vid;
+      yt.player = new window.YT.Player("mu-yt-player", {
+        host: "https://www.youtube-nocookie.com", width: 320, height: 200, videoId: vid,
+        playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1, origin: location.origin },
+        events: {
+          onReady: () => {
+            yt.ready = true;
+            yt.player.setVolume(ytVol());
+            if (src === "riot" && allowed()) yt.player.playVideo(); else riotPause();
+          },
+          onStateChange: (e) => {
+            const S = window.YT.PlayerState;
+            yt.playing = e.data === S.PLAYING || e.data === S.BUFFERING;
+            if (e.data === S.PLAYING) { yt.failed = 0; yt.held = false; }
+            if (e.data === S.PAUSED) { if (!yt.pausing) yt.held = true; yt.pausing = false; }
+            if (e.data === S.ENDED) nextSong(true);   // (the region's next track, round and round)
+            paint();
+          },
+          onError: () => {   // (a track that can't play here: the next one, and after a whole round, the orchestra)
+            if (++yt.failed > riotOf(themeId()).length) return riotFail();
+            chosen[`riot:${themeId()}`] = riotIdx(themeId()) + 1;
+            riotPlay();
+          },
+        },
+      });
+      return paint();
+    }
+    if (!yt.ready) return;
+    yt.player.setVolume(ytVol());
+    if (yt.vid !== vid) { yt.vid = vid; yt.player.loadVideoById(vid); } else yt.player.playVideo();
+    hint();
+    paint();
+  }
+  function riotPause() {
+    if (yt.ready && yt.playing) { yt.pausing = true; yt.player.pauseVideo(); }
+    yt.playing = false;
+    riotHide();
+  }
+  function riotHide() {
+    if (!yt.el) return;
+    if (yt.ready && src !== "riot") { try { yt.pausing = true; yt.player.pauseVideo(); } catch (e) { /* */ } }
+    yt.el.hidden = true;
+  }
+  function riotFail() {
+    window.acpToast?.("Riot's music couldn't play here (YouTube didn't load or blocked it), so the site's orchestra plays instead.", { ms: 7000 });
+    setSource("orchestra");
+  }
+  document.addEventListener("acp-theme", () => { if (src === "riot" && yt.el && !yt.el.hidden) riotPlay(); });
   function syncVol(except) {   // the header's sliders and the panel's, all showing the same volume
     const pct = String(Math.round(vol * 100));
     document.querySelectorAll(".mu-hrange, .mu-pop .mu-vol").forEach((el) => {
@@ -1034,16 +1235,18 @@
     if (!ours) return "Playing in another of the site's tabs: click anywhere on this page to bring it here";
     if (root.classList.contains("in-game")) return "Resting while your game runs";
     if (picking) return "Resting in champ select (the client plays its own music)";
+    if (src === "riot") return yt.playing ? "Riot's own music, from League of Legends' YouTube channel" : yt.el && !yt.el.hidden ? "Loading Riot's music..." : "Starts with your next click on the page";
     if (loading) return "Tuning the orchestra (loading the instruments)...";
     if (!playing) return "Starts with your next click on the page";
     const r = player?.cur;
     return r ? ["Quiet opening", "Building", "Full", "Everything: the climax"][player.where(r)] : "Playing";
   }
+  const curTitle = (id = themeId()) => (src === "riot" ? riotOf(id)[riotIdx(id)][1] : songsOf(id)[songIdx(id)].n);
   function paint() {
     document.querySelectorAll("[data-music-btn]").forEach((b) => {
-      const name = regionName(), song = songsOf(themeId())[songIdx(themeId())].n;
+      const name = regionName(), song = curTitle();
       b.classList.toggle("off", !on);
-      b.classList.toggle("live", playing);
+      b.classList.toggle("live", playing || yt.playing);
       b.setAttribute("aria-pressed", String(on));
       b.setAttribute("aria-expanded", String(!!popEl && popFor === b));
       b.innerHTML = `<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${NOTE}${on ? "" : OFF}</svg><span class="mu-label">Music</span>`;
@@ -1085,15 +1288,19 @@
     popEl.innerHTML = `
       <div class="mu-head"><svg class="i" viewBox="0 0 16 16" aria-hidden="true">${NOTE}</svg><b>Music</b><span class="mu-region"></span>
         <label class="chk mu-on" title="Music on or off (remembered on this device)"><input type="checkbox"> On</label></div>
+      <div class="mu-src" role="radiogroup" aria-label="What plays">
+        <button type="button" role="radio" data-src="orchestra" title="Songs played for this site by a real orchestra's recorded instruments, in each region's style">Orchestra</button>
+        <button type="button" role="radio" data-src="riot" title="Riot's own League of Legends music for the region, played by YouTube's player from Riot's channels">Official League music</button></div>
       <div class="mu-row"><select class="mu-song" aria-label="Song"></select>
         <button type="button" class="mu-next" title="Skip to the region's next song"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l7 5-7 5z"/><path d="M12 3v10"/></svg>Next</button></div>
       <div class="mu-row"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h3l4-3v10l-4-3H2z"/><path d="M11.5 5.5a3.5 3.5 0 0 1 0 5"/></svg>
         <input type="range" class="mu-vol" min="0" max="100" step="1" aria-label="Volume"><span class="mu-volv"></span></div>
       <div class="mu-state" aria-live="polite"></div>
       <a class="mu-official" target="_blank" rel="noopener"></a>
-      <p class="mu-credit">${esc(CREDIT)} The songs are made for this site, in each region's style.</p>`;
+      <p class="mu-credit"></p>`;
     document.body.append(popEl);
     popEl.querySelector(".mu-on input").addEventListener("change", (e) => setOn(e.target.checked));
+    popEl.querySelectorAll(".mu-src button").forEach((b) => b.addEventListener("click", () => setSource(b.dataset.src)));
     popEl.querySelector(".mu-song").addEventListener("change", (e) => chooseSong(+e.target.value));
     popEl.querySelector(".mu-next").addEventListener("click", () => { if (!on) setOn(true); nextSong(false); if (!playing) play(); });
     const range = popEl.querySelector(".mu-vol");
@@ -1105,14 +1312,16 @@
   }
   function paintPanel() {
     if (!popEl) return;
-    const id = themeId(), list = songsOf(id), i = songIdx(id), name = regionName(id);
+    const id = themeId(), riot = src === "riot", name = regionName(id);
+    const list = riot ? riotOf(id).map((t) => t[1]) : songsOf(id).map((t) => t.n), i = riot ? riotIdx(id) : songIdx(id);
+    popEl.querySelectorAll(".mu-src button").forEach((b) => { const sel = b.dataset.src === src; b.setAttribute("aria-checked", String(sel)); b.classList.toggle("on", sel); });
     popEl.querySelector(".mu-region").textContent = name;
     const chk = popEl.querySelector(".mu-on input");
     if (chk.checked !== on) chk.checked = on;
     const sel = popEl.querySelector(".mu-song");
-    if (sel.dataset.region !== id) {
-      sel.dataset.region = id;
-      sel.innerHTML = list.map((s, k) => `<option value="${k}">${esc(s.n)}</option>`).join("");
+    if (sel.dataset.region !== `${src}:${id}`) {
+      sel.dataset.region = `${src}:${id}`;
+      sel.innerHTML = list.map((s, k) => `<option value="${k}">${esc(s)}</option>`).join("");
     }
     if (+sel.value !== i && document.activeElement !== sel) sel.value = String(i);
     const range = popEl.querySelector(".mu-vol");
@@ -1120,8 +1329,9 @@
     popEl.querySelector(".mu-volv").textContent = `${Math.round(vol * 100)}%`;
     popEl.querySelector(".mu-state").textContent = status();
     const a = popEl.querySelector(".mu-official");
-    a.href = OFFICIAL(name);
-    a.innerHTML = `Riot's official ${esc(name)} music <span aria-hidden="true">&#8599;</span>`;
+    a.href = riot ? `https://www.youtube.com/watch?v=${riotOf(id)[i][0]}` : OFFICIAL(name);
+    a.innerHTML = riot ? `Open "${esc(list[i])}" on YouTube <span aria-hidden="true">&#8599;</span>` : `More of Riot's ${esc(name)} music <span aria-hidden="true">&#8599;</span>`;
+    popEl.querySelector(".mu-credit").textContent = riot ? "Riot Games' music, played from Riot's own YouTube uploads (it isn't copied to this site). The player stays in the corner while it plays." : `${CREDIT} The songs are made for this site, in each region's style.`;
   }
   function styles() {
     if (document.getElementById("mu-css")) return;
@@ -1144,7 +1354,23 @@
 .mu-pop .mu-state { color: var(--text-dim, #8c8a82); min-height: 1.3em; margin: 2px 0 8px; }
 .mu-pop .mu-official { color: var(--energy, #0ac8b9); text-decoration: none; }
 .mu-pop .mu-official:hover, .mu-pop .mu-official:focus-visible { text-decoration: underline; }
-.mu-pop .mu-credit { margin: 8px 0 0; font-size: 11px; line-height: 1.35; color: var(--text-dim, #8c8a82); opacity: .8; }`;
+.mu-pop .mu-credit { margin: 8px 0 0; font-size: 11px; line-height: 1.35; color: var(--text-dim, #8c8a82); opacity: .8; }
+.mu-pop .mu-src { display: flex; margin-bottom: 8px; border: 1px solid var(--edge, #463714); }
+.mu-pop .mu-src button { flex: 1; min-width: 0; height: var(--ctl-sm, 28px); padding: 0 6px; border: 0; background: transparent; color: var(--text-dim, #8c8a82); font: inherit; font-size: 11px; letter-spacing: .03em; white-space: nowrap; cursor: pointer; clip-path: none; }
+.mu-pop .mu-src button.on { background: var(--bg2, #1e2328); color: var(--accent-hi, #f0e6d2); box-shadow: inset 0 -2px 0 var(--accent, #c8aa6e); }
+.mu-pop .mu-src button:focus-visible { outline: 2px solid var(--accent, #c8aa6e); outline-offset: -2px; }
+.mu-yt { position: fixed; left: 16px; bottom: 16px; z-index: 64; width: 320px; max-width: calc(100vw - 32px); background: var(--bg1, #0a1428);
+  border: 1px solid var(--edge-hi, #785a28); box-shadow: var(--shadow, 0 8px 30px rgba(0,0,0,.45)); color: var(--text, #cdbe91); font-size: 12px; }
+.mu-yt[hidden] { display: none; }
+.mu-yt-bar { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 8px; }
+.mu-yt-bar .i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; flex: none; color: var(--accent, #c8aa6e); }
+.mu-yt-t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mu-yt-bar button { width: 26px; height: 26px; padding: 0; display: inline-grid; place-items: center; background: transparent; border: 0; color: var(--text, #cdbe91); font-size: 18px; line-height: 1; cursor: pointer; }
+.mu-yt-bar button svg { width: 11px; height: 11px; fill: currentColor; stroke: currentColor; stroke-width: 1.6; }
+.mu-yt-bar button:hover, .mu-yt-bar button:focus-visible { color: var(--accent-hi, #f0e6d2); }
+.mu-yt-frame { position: relative; aspect-ratio: 16 / 9; background: #000; }
+.mu-yt-frame iframe, .mu-yt-frame > div { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+@media (max-width: 560px) { .mu-yt { width: 240px; left: 8px; bottom: 8px; } }`;
     document.head.append(st);
   }
   function addButtons() {
