@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script src="web-shim.js?v=b126162b91"></script>
+<script src="web-shim.js?v=0a7d811da6"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="League of Legends draft advisor built on pro games: what to pick and ban each turn, each team's win chance, builds, and your own stats next to the pros. Free, in your browser.">
 <meta property="og:type" content="website">
@@ -16,15 +16,16 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=b126162b91">
-<script src="theme.js?v=b126162b91"></script>
+<link rel="stylesheet" href="style.css?v=0a7d811da6">
+<script src="theme.js?v=0a7d811da6"></script>
 </head>
 <body class="booting">
 <!-- the tabs: the draft board (pro games), My Stats (your own games next to the pros) and the Ranked Ladder
      (the draft board at your rank, from every ranked game there: LoLalytics, read on this PC; not on the website) -->
-<nav class="modebar" id="modeBar" aria-label="Draft board, My Stats or Ranked Ladder">
+<nav class="modebar" id="modeBar" aria-label="Draft board, Series, My Stats or Ranked Ladder">
   <div class="mode-tabs" role="tablist">
     <button type="button" role="tab" class="mode-tab" data-mode="pro" aria-selected="true" title="Picks, bans and win chances from pro games (LCK, LPL, internationals)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 9.9 5.4l4.3.6-3.1 3 .7 4.3L8 11.3l-3.8 2 .7-4.3-3.1-3 4.3-.6Z"/></svg><span class="mt-name">Pro play</span><small>pro games only: LCK, LPL, internationals</small></button>
+    <button type="button" role="tab" class="mode-tab" data-mode="series" aria-selected="false" title="A best of 3 or 5: Fearless (a champion played in one game is out for both teams for the rest of the series), Soft Fearless (out for the team that played it) or a normal draft. Every pick is weighed for the later games too"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="4" width="3.4" height="8"/><rect x="6.3" y="4" width="3.4" height="8"/><rect x="11.1" y="4" width="3.4" height="8"/></svg><span class="mt-name">Series</span><small>Bo3 / Bo5, Fearless or not: plan every game</small></button>
     <button type="button" role="tab" class="mode-tab" data-mode="stats" aria-selected="false" title="Your recent games from your League client next to the average pro in your role: every stat"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5h11"/><path d="M4.5 11V8M8 11V4.5M11.5 11V6.5"/></svg><span class="mt-name">My Stats</span><small>your games next to the pro average</small></button>
     <button type="button" role="tab" class="mode-tab" data-mode="ladder" aria-selected="false" title="The draft board at your rank: win rates from every ranked game there (LoLalytics), the exact win rate against each enemy pick, bans and open roles counted"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 1.5v13M11.5 1.5v13M4.5 4.5h7M4.5 8h7M4.5 11.5h7"/></svg><span class="mt-name">Ranked Ladder</span><small>your rank: exact win rates vs every pick</small></button>
   </div>
@@ -41,7 +42,6 @@
     <span class="sep" aria-hidden="true"></span>
     <button id="undoBtn" aria-label="Undo" title="Undo last step (Backspace in an empty box)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3 2.5 6l3 3"/><path d="M2.5 6h7a4 4 0 0 1 0 8H7"/></svg><span class="ut-label">Undo</span></button>
     <button id="resetBtn" title="Clear the board for the next game: every pick and ban (your settings stay; Undo brings the draft back)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>Clear<span class="ut-label">&nbsp;draft</span></button>
-    <button id="nextGameBtn" class="gold pro-only" title="Lock all 10 picks for Fearless and start the next game of the series">Next game<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
   </div>
 </header>
 
@@ -81,8 +81,10 @@
     <option value="">Unknown</option><option value="blue">Blue side</option><option value="red">Red side</option>
   </select></label>
   <label class="chk pro-only"><input type="checkbox" id="skipBans"> Skip bans</label>
-  <div class="fearless pro-only"><span class="game" id="gameNo">Game 1</span> Fearless locked: <span id="fearlessList">none</span></div>
+  <div class="fearless pro-only" style="display:none"><span class="game" id="gameNo">Game 1</span> Fearless locked: <span id="fearlessList">none</span></div>
 </section>
+<!-- the Series tab: best of, the score, each game, who won, sides, the series win chance (series.js) -->
+<section class="series-bar" id="seriesBar" aria-label="The series" hidden></section>
 <section class="solobar" id="soloBar" hidden>
   <div class="field" title="The role you play this game">
     <span class="field-name">Your role</span>
@@ -174,6 +176,7 @@
 </div>
 
 <section class="analysis" id="analysis">
+  <article class="card series-card" id="seriesCard"></article>
   <article class="card" id="whyCard"></article>
   <article class="card wide" id="planCard"></article>
   <article class="card" id="buildCard"></article>
@@ -185,11 +188,12 @@
   <span id="modelBadge"></span>
   <span>Pro match data: <a href="https://lol.fandom.com" target="_blank" rel="noopener">Leaguepedia</a> (CC BY-SA 3.0) · Game data &amp; icons: Riot Data Dragon · Not endorsed by Riot Games.</span>
 <span class="legal">AI Counter Picker isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. Pro match data from Leaguepedia (CC BY-SA 3.0).</span></footer>
-<script src="fx.js?v=b126162b91"></script>
-<script src="music.js?v=b126162b91"></script>
-<script src="matchups.js?v=b126162b91"></script>
-<script src="mystats.js?v=b126162b91"></script>
-<script src="casual-lobby.js?v=b126162b91"></script>
-<script src="app.js?v=b126162b91"></script>
+<script src="fx.js?v=0a7d811da6"></script>
+<script src="music.js?v=0a7d811da6"></script>
+<script src="matchups.js?v=0a7d811da6"></script>
+<script src="mystats.js?v=0a7d811da6"></script>
+<script src="casual-lobby.js?v=0a7d811da6"></script>
+<script src="series.js?v=0a7d811da6"></script>
+<script src="app.js?v=0a7d811da6"></script>
 </body>
 </html>

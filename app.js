@@ -38,7 +38,7 @@ let META = null, VER = "", CHAMPS = [], BY_NAME = {}, KEY = {}, ALIAS = {};
 let POOL = null;   // your saved account's champions per role (from the Players page look-ups)
 let SWAP = null;      // {side, idx}: the pick being swapped; the next champion typed replaces it
 let CLEARED = null;   // the draft before "Clear draft", so Undo can bring it back
-let S = loadState() || freshState({ mode: location.hash === "#stats" ? "stats" : location.hash === "#ladder" ? "ladder" : "pro" });
+let S = loadState() || freshState({ mode: location.hash === "#stats" ? "stats" : location.hash === "#ladder" ? "ladder" : location.hash === "#series" ? "series" : "pro" });
 let SHARED = null;   // a draft opened from a link (#d=...), applied once the champion list is in
 let RES = null;
 let LAST_P = 0.5;
@@ -121,7 +121,10 @@ function morphNode(a, b) {
 /* ------------------------------------------------------------ helpers */
 function freshState(keep) {
   return {
-    blue: [], red: [], blueBans: [], redBans: [], fearless: [], history: [], game: 1,
+    blue: [], red: [], blueBans: [], redBans: [], history: [],
+    // a Fearless series (the Series tab): champions played in earlier games, and this game's number (kept by Clear draft)
+    fearless: keep?.boardOf === "series" ? [...(keep.fearless || [])] : [], game: keep?.boardOf === "series" ? keep.game || 1 : 1,
+    series: keep?.series || null, boards: keep?.boards || {}, boardOf: keep?.boardOf || "main",   // (series.js)
     blueTeam: keep?.blueTeam || "", redTeam: keep?.redTeam || "", us: keep?.us || "", skipBans: keep?.skipBans || false,
     fpSide: keep?.fpSide || "",
     // solo queue: your role, your place in your team's pick order, your champions; bans are optional
@@ -134,7 +137,7 @@ function freshState(keep) {
     follow: keep?.follow ?? true,    // fill the board in from your League client by itself
     clientKey: "",                   // which champ select (or game) this board was filled from
     roleSwap: null,
-    mode: keep?.mode === "stats" ? "stats" : "pro",   // the tab at the top: the draft board, or My Stats
+    mode: ["stats", "ladder", "series"].includes(keep?.mode) ? keep.mode : "pro",   // the tab at the top (Clear draft stays on it)
     rank: RANKS.includes(keep?.rank) ? keep.rank : "silver",
     proSolo: keep?.proSolo ?? false,   // (the "Solo queue" switch as it was on the pro tab)
   };
@@ -156,7 +159,11 @@ function loadState() {
     if (!Array.isArray(s.poolOff)) s.poolOff = [];
     if (s.mode === "solo") s.solo = !!s.proSolo;   // (saved on the old Solo queue tab: the switch as it was on the board)
     const ladder = s.mode === "ladder" || s.mode === "solo";   // (the Ranked Ladder stays on, like the old Solo queue tab's rank)
-    s.mode = location.hash === "#stats" ? "stats" : location.hash === "#ladder" || (ladder && !location.hash) ? "ladder" : "pro";
+    const series = s.mode === "series";   // (and the Series tab)
+    s.mode = location.hash === "#stats" ? "stats" : location.hash === "#ladder" || (ladder && !location.hash) ? "ladder"
+      : location.hash === "#series" || (series && !location.hash) ? "series" : "pro";
+    const board = s.mode === "series" ? "series" : s.mode === "stats" ? (s.boardOf || "main") : "main";
+    if ((s.boardOf || "main") !== board) swapBoard(board, s);   // (opened on another tab's link: that tab's draft)
     return s;
   }
   catch (e) { return null; }
@@ -187,6 +194,7 @@ const chip = (n, extra = "") => `<span class="chip">${img(champImg(n), n)}${esc(
 
 function used() {
   const u = new Set(S.fearless);
+  seriesLockedFor(RES?.next?.side).forEach((c) => u.add(c));   // (Soft Fearless: what the side to move can't replay)
   [...S.blue, ...S.red].forEach((p) => u.add(p.champ));
   [...S.blueBans, ...S.redBans].forEach((b) => u.add(b));
   return u;
@@ -259,6 +267,7 @@ async function init() {
   window.addEventListener("hashchange", () => {
     if (location.hash === "#stats") setMode("stats");
     else if (location.hash === "#ladder") setMode("ladder");
+    else if (location.hash === "#series") setMode("series");
     else if (!location.hash) setMode("pro", true);
   });
   // the board before the engine is ready (a first visit downloads it, a few seconds): the team card and the
@@ -293,6 +302,7 @@ function renderMode() {   // the tab strip at the top: the draft board, or My St
   const solo = soloMode(), stats = S.mode === "stats";
   document.body.classList.toggle("mode-solo", solo);
   document.body.classList.toggle("mode-stats", stats);
+  document.body.classList.toggle("mode-series", S.mode === "series");
   document.querySelectorAll(".mode-tab").forEach((b) => {
     const on = b.dataset.mode === S.mode;
     b.classList.toggle("on", on);
@@ -314,7 +324,9 @@ function renderMode() {   // the tab strip at the top: the draft board, or My St
       return `<button type="button" class="rank-chip${on ? " on" : ""}" data-rank="${r}" style="--rk:${RANK_COLOR[r]}" aria-pressed="${on}" title="${esc(`${RANK_LABEL[r]}: every ranked game at ${RANK_LABEL[r]}, from LoLalytics`)}"><i class="rk-gem" aria-hidden="true"></i><span>${RANK_LABEL[r]}</span></button>`;
     }).join("");
   }
-  $("#modeNote").innerHTML = solo ? "" : "The pro board: picks, bans and win chances from <b>pro games only</b>, never solo queue";
+  $("#modeNote").innerHTML = solo ? "" : S.mode === "series"
+    ? `Best of ${seriesState().bo}, ${DRAFT_TYPES[seriesState().mode].label}: ${{ hard: "a champion played in any game is out for <b>both teams</b> for the rest of the series", soft: "a team can't replay <b>its own</b> champions", none: "every champion comes back each game" }[seriesState().mode]}. Picks are ranked for the whole series`
+    : "The pro board: picks, bans and win chances from <b>pro games only</b>, never solo queue";
   shareLadder();
 }
 // the draft tracker follows the board onto the Ranked Ladder: the rank while this tab is on, "" on the pro
@@ -344,12 +356,14 @@ function pageLink(a) {   // a header link to this page's own tabs: "pro" (Draft)
   const href = a?.getAttribute("href") || "";
   return /^\.?\/#stats$/.test(href) ? "stats" : (href === "/" || href === "./") ? "pro" : null;
 }
-function setMode(mode, quiet = false) {   // the tabs at the top: the pro board ("pro"), the Ranked Ladder ("ladder") or My Stats ("stats")
-  if (mode === S.mode || !["pro", "stats", "ladder"].includes(mode)) return;
+function setMode(mode, quiet = false) {   // the tabs at the top: the pro board ("pro"), the Ranked Ladder ("ladder"), a Fearless series ("series", series.js) or My Stats ("stats")
+  if (mode === S.mode || !["pro", "stats", "ladder", "series"].includes(mode)) return;
   const board = S.mode !== "stats" ? S.mode : null;   // (the board's data the screen shows now)
+  // the Series tab has its own draft; Pro play and the Ranked Ladder share theirs (My Stats keeps whichever is up)
+  const swapped = mode !== "stats" && swapBoard(mode === "series" ? "series" : "main");
   S.mode = mode;
   clearTimeout(LADDER.timer);
-  try { window.history.replaceState(null, "", mode === "stats" ? "#stats" : mode === "ladder" ? "#ladder" : location.pathname + location.search); } catch (e) { /* (an old browser) */ }
+  try { window.history.replaceState(null, "", mode === "stats" ? "#stats" : mode === "ladder" ? "#ladder" : mode === "series" ? "#series" : location.pathname + location.search); } catch (e) { /* (an old browser) */ }
   renderMode();
   renderBadge();
   if (mode === "stats") {
@@ -360,7 +374,8 @@ function setMode(mode, quiet = false) {   // the tabs at the top: the pro board 
   window.ACPMyStats?.close();
   if (!quiet) window.scrollTo({ top: 0 });
   if (mode === "ladder") toast(`Ranked Ladder: ${rankName()} win rates and matchups from every ranked game at that rank (LoLalytics)`);
-  if (!RES || (board && board !== mode)) refresh();   // (pro and ladder answer from different data: ask again)
+  if (mode === "series" && !quiet) toast(`Series: best of ${seriesState().bo}, ${DRAFT_TYPES[seriesState().mode].label}. Mark who won each game; Draft in the series bar picks Fearless, Soft or Normal`);
+  if (!RES || swapped || (board && board !== mode)) refresh();   // (pro and ladder answer from different data: ask again)
 }
 function setRank(rank) {
   if (!RANKS.includes(rank) || rank === S.rank) return;
@@ -519,7 +534,6 @@ function bindEvents() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && SWAP && !$("#modal").classList.contains("open")) cancelSwap();
   });
-  $("#nextGameBtn").onclick = nextGame;
   $("#blueTeam").onchange = (e) => { S.blueTeam = e.target.value; refresh(); };
   $("#redTeam").onchange = (e) => { S.redTeam = e.target.value; refresh(); };
   $("#us").onchange = (e) => {
@@ -796,14 +810,6 @@ function undo() {
   else (h.side === "B" ? S.blue : S.red).pop();
   refresh();
 }
-function nextGame() {
-  const picks = [...S.blue, ...S.red].map((p) => p.champ);
-  if (picks.length < 10 && !confirm("This game's draft isn't finished. Lock its picks for Fearless anyway?")) return;
-  S.fearless = [...new Set([...S.fearless, ...picks])];
-  Object.assign(S, { blue: [], red: [], blueBans: [], redBans: [], history: [], game: (S.game || 1) + 1, replay: null, asOf: null });
-  refresh();
-  toast(`Game ${S.game}: ${picks.length} champions locked by Fearless`);
-}
 function cycleRole(side, idx) {
   const arr = side === "B" ? S.blue : S.red;
   const p = arr[idx];
@@ -823,6 +829,7 @@ async function refresh(afterLock = false) {
       blueTeam: S.blueTeam || null, redTeam: S.redTeam || null, us: S.us || null, skipBans: S.skipBans,
       fpSide: S.fpSide || null, asOf: S.asOf || null,
     };
+    if (S.mode === "series") Object.assign(body, seriesPayload(), { asOf: null });   // a best-of series (series.js)
     if (S.loaded) Object.assign(body, { skipBans: true, blueBans: [], redBans: [] });
     else if (S.solo) Object.assign(body, {
       solo: true, us: S.us || "B", role: S.myRole || "MID", slot: S.slot ? Number(S.slot) : null,
@@ -1053,6 +1060,7 @@ function render() {
   renderSoloCard();
   $("#gameNo").textContent = `Game ${S.game || 1}`;
   $("#fearlessList").innerHTML = S.fearless.length ? S.fearless.map((c) => chip(c)).join("") : "none";
+  renderSeries();
 }
 
 function renderPhase() {
@@ -1084,7 +1092,7 @@ function renderPhase() {
       <span class="sub">loading screen · type ${S.us === side ? "your team's" : S.us ? "the enemy's" : `${SIDE[side]}'s`} champions</span>`;
     return;
   }
-  if (!nxt) { el.innerHTML = `<span>DRAFT COMPLETE</span><span class="sub">verdict below${S.solo ? "" : " · Next game for Fearless"}</span>`; return; }
+  if (!nxt) { el.innerHTML = `<span>DRAFT COMPLETE</span><span class="sub">verdict below${S.mode === "series" && !seriesOver() ? " · who won? mark it in the series bar" : ""}</span>`; return; }
   el.classList.add(`side-${nxt.side}`);
   if (S.solo && nxt.action === "ban") {
     const n = S.blueBans.length + S.redBans.length;
@@ -1407,7 +1415,7 @@ function renderRecs() {
     const hv = following() ? CL.myHover : null;
     morph(box, (RES.bans || []).map((b, i) => `<div class="rec ${i === 0 ? "top" : ""} ${b.champ === hv ? "hovered" : ""}" data-name="${esc(b.champ)}"
       title="${b.likely != null ? `${pct(b.likely)} likely to be picked by them; ` : ""}${signed(b.components.win)} pts win chance for them">
-      ${img(champImg(b.champ), b.champ)}<div><div class="rname">${esc(b.champ)}${b.champ === hv ? ' <span class="hov" title="You\'re hovering this ban in the client">HOVER</span>' : ""}</div>
+      ${img(champImg(b.champ), b.champ)}<div><div class="rname">${esc(b.champ)}${b.champ === hv ? ' <span class="hov" title="You\'re hovering this ban in the client">HOVER</span>' : ""}${seriesBanTag(b)}</div>
       <div class="rrole">${ROLE_NAME[b.role]} · ${pct(b.evidence.presence)} presence</div>
       <div class="rscore">${b.likely != null ? `${pct(b.likely)} likely` : `threat ${b.rating.toFixed(1)}`}${b.components.win > 0.05 ? ` <span class="rdelta pos">+${b.components.win.toFixed(1)}</span>` : ""}</div></div></div>`).join(""));
   } else {
@@ -1430,9 +1438,9 @@ function renderRecs() {
       const sq = r.evidence.solo ? `<span class="sq" title="Few pro games as ${ROLE_NAME[r.role]} (${r.evidence.games || 0}), so solo queue games help rate it: ${pct(r.evidence.solo.wr)} win rate in ${r.evidence.solo.games.toLocaleString()} high-elo solo queue games. Pro records are untouched.">SOLO Q</span>` : "";
       const t2 = r.evidence.minor ? `<span class="sq t2" title="Few pro games as ${ROLE_NAME[r.role]} (${r.evidence.games || 0}), so tier-2 league games count a little: ${pct(r.evidence.minor.wr)} win rate in ${r.evidence.minor.games.toLocaleString()} games (${r.evidence.minor.leagues.map(([l, n]) => `${esc(l)} ${n}`).join(", ")}). They weigh much less than pro games, and pro records are untouched.">TIER 2</span>` : "";
       return `<div class="rec ${i === 0 ? "top" : ""} ${hov ? "hovered" : ""}" data-name="${esc(r.champ)}" data-role="${r.role}">${ban}
-        ${img(champImg(r.champ), r.champ)}<div><div class="rname">${esc(r.champ)} ${pro}${sq}${t2}${hov}</div>
+        ${img(champImg(r.champ), r.champ)}<div><div class="rname">${esc(r.champ)} ${pro}${sq}${t2}${hov}${seriesTag(r)}</div>
         <div class="rrole">${ROLE_NAME[r.role]}${ladderNote(r.evidence)}</div>
-        <div class="rscore">${r.rating.toFixed(1)} <span class="rdelta ${d >= 0 ? "pos" : "neg"}">${signed(d)}% win</span></div></div></div>`;
+        <div class="rscore"${r.series_total != null && S.mode === "series" ? ` title="${esc(`${r.rating.toFixed(1)} for this game, ${signed(r.series.later)} for the later games`)}"` : ""}>${(r.series_total != null && S.mode === "series" ? 50 + r.series_total : r.rating).toFixed(1)} <span class="rdelta ${d >= 0 ? "pos" : "neg"}">${signed(d)}% win</span></div></div></div>`;
     }).join(""));
   }
   PREVIEW.still = { x: PTR.x, y: PTR.y };   // where the mouse is as these cards are drawn
@@ -2049,6 +2057,12 @@ function draftFromClient(cs) {   // the board as the client has it: bans, locked
 
 function followDraft(cs, force) {
   let fresh = false;
+  if (S.clientKey !== cs.key && S.mode === "series") {   // a real champ select while on the Series tab: Pro play's board follows it
+    swapBoard("main");
+    S.mode = "pro";
+    try { window.history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* (an old browser) */ }
+    renderMode();
+  }
   if (S.clientKey !== cs.key) {   // a new champ select: a new board (Undo brings the old one back)
     const had = S.blue.length + S.red.length + S.blueBans.length + S.redBans.length;
     CLEARED = had ? JSON.parse(JSON.stringify(S)) : null;
