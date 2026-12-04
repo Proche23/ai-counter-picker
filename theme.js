@@ -2,7 +2,7 @@
 /* Region themes: Hextech (the default) and the regions of Runeterra. Each one recolors the whole site
    (frames, glows, backgrounds; the Blue and Red team colors never change) and puts that region's champion
    art behind everything, dimmed. Loaded in <head> on every page, so the saved theme is on before the page
-   is drawn. The choice is shared by the board, the draft tracker window and your phone (/api/prefs). */
+   is drawn. The choice is shared by the board and the draft tracker window (/api/prefs). */
 (() => {
   const SPLASH = (id) => `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${id}_0.jpg`;
   const THEMES = [
@@ -301,7 +301,7 @@
   function apply(id, opts = {}) {
     const t = BY_ID[id] || BY_ID.hextech;
     if (opts.save !== false) { try { localStorage.setItem(KEY, t.id); } catch (e) { /* private mode */ } }
-    if (opts.share) {   // the tracker window and your phone follow
+    if (opts.share) {   // the tracker window follows
       sending++;
       pickedAt = Date.now();
       fetch("/api/prefs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ theme: t.id }) })
@@ -473,7 +473,7 @@
     el.animate(kf, { duration: 1600, easing: "cubic-bezier(.2, .7, .3, 1)", fill: "forwards" }).finished
       .then(() => { el.remove(); if (announced === el) announced = null; }).catch(() => {});
   }
-  function fromServer(p) {   // the board, the tracker or your phone picked a theme: follow it here
+  function fromServer(p) {   // the board or the tracker picked a theme: follow it here
     const id = typeof p === "string" ? p : p?.theme;
     if (sending || Date.now() - pickedAt < 2000) return;   // (this page's own pick: see above)
     if (id && BY_ID[id] && id !== (pending || current)) apply(id, { fade: true });
@@ -761,7 +761,7 @@
       box.setAttribute("aria-label", "Choose a theme");
       box.innerHTML = `<div class="th-box"><button class="modal-x th-x" aria-label="Close" title="Close (Esc)">${X_ICON}</button>
         <h2 class="th-title">Choose your region</h2>
-        <p class="th-lead">Colours, buttons, champion art and particles for the whole site, here, in the draft tracker and on your phone. The Blue and Red team colours stay the same.</p>
+        <p class="th-lead">Colours, buttons, champion art and particles for the whole site, here and in the draft tracker. The Blue and Red team colours stay the same.</p>
         <div class="th-grid">${THEMES.map((t) => `<button class="th-tile" data-theme="${t.id}" style="--t-a:${t.c.accent};--t-e:${t.c.energy};--t-bg:${t.c.bg0}">
           <span class="th-art" style="background-image:url('${SPLASH(t.art)}');background-position:${t.pos}"></span>
           <span class="th-crest">${crest(t.id)}</span>

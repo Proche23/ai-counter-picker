@@ -31,13 +31,8 @@ const rankName = () => RANK_LABEL[S.rank] || "Ranked";
 const GAMES = () => (soloMode() ? `${rankName()} games` : "pro games");   // what the numbers on the board come from
 const short = (n) => (n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 
-// opened on your phone (phone mode: the site reached over your home Wi-Fi, not on this PC itself)
-const PHONE_VIEW = !["127.0.0.1", "localhost", "::1", "[::1]"].includes(location.hostname);
-// the compact phone layout: on your phone (phone mode), and on any narrow screen
-const NARROW = matchMedia("(max-width: 640px)");
-const phoneLayout = () => document.body.classList.toggle("phone", PHONE_VIEW || NARROW.matches);
-phoneLayout();
-NARROW.addEventListener?.("change", () => { phoneLayout(); if (typeof RES !== "undefined" && RES) placeLive(); });
+// a touch screen (a phone or tablet): the search box isn't focused by itself, it would pop the keyboard up
+const TOUCH = matchMedia("(pointer: coarse)");
 
 let META = null, VER = "", CHAMPS = [], BY_NAME = {}, KEY = {}, ALIAS = {};
 let POOL = null;   // your saved account's champions per role (from the Players page look-ups)
@@ -184,6 +179,10 @@ const itemImg = (n) => (META.items[n] ? `https://ddragon.leagueoflegends.com/cdn
 const runeImg = (n) => (META.runes[n] ? `https://ddragon.leagueoflegends.com/cdn/img/${META.runes[n]}` : "");
 const spellImg = (n) => (META.spells[n] ? `https://ddragon.leagueoflegends.com/cdn/${VER}/img/spell/${META.spells[n]}` : "");
 const img = (src, alt, cls = "") => (src ? `<img src="${esc(src)}" alt="${esc(alt)}" class="${cls}" loading="lazy">` : "");
+// a first visit downloads the engine (Pyodide and the snapshot, the slow part): the champion grid is drawn at once with
+// names, and its ~170 pictures (about 3 MB) wait until the engine is in, so they don't slow it down (later visits: no wait)
+let holdImgs = (() => { try { return !localStorage.getItem("acp-engine-ok"); } catch (e) { return false; } })();
+const gridImg = (n) => (holdImgs ? `<img data-src="${esc(champImg(n))}" alt="${esc(n)}">` : img(champImg(n), n));
 const chip = (n, extra = "") => `<span class="chip">${img(champImg(n), n)}${esc(n)}${extra ? ` <span class="muted">${esc(extra)}</span>` : ""}</span>`;
 
 function used() {
@@ -262,8 +261,16 @@ async function init() {
     else if (location.hash === "#ladder") setMode("ladder");
     else if (!location.hash) setMode("pro", true);
   });
+  // the board before the engine is ready (a first visit downloads it, a few seconds): the team card and the
+  // champions are drawn at once (a pick made now is kept and analysed as soon as the engine answers), and the
+  // suggestions keep their place, so nothing jumps when the analysis arrives
+  if (!RES) {
+    document.body.classList.add("booting");
+    try { renderStart(); renderGrid(); } catch (e) { /* drawn again with the analysis */ }
+    $("#recsTitle").textContent = "Getting the AI ready…";
+  }
   await refresh();
-  if (!PHONE_VIEW) $("#champInput").focus({ preventScroll: true });   // (no jump: the draft at the top stays in view; on a phone it would pop the keyboard up)
+  if (!TOUCH.matches) $("#champInput").focus({ preventScroll: true });   // (no jump: the draft at the top stays in view)
   clientLoop();   // follow the League client from here on
 }
 
@@ -476,7 +483,7 @@ function bindEvents() {
   input.addEventListener("blur", () => setTimeout(() => $("#suggest").classList.remove("open"), 150));
   // the search box stays at the top of the board while you scroll; give it a backing only while it's pinned there
   const bar = $(".search"), head = $("header.top");
-  const pinned = () => bar.classList.toggle("stuck", window.scrollY > 0 && bar.getBoundingClientRect().top <= head.getBoundingClientRect().bottom + 2);
+  const pinned = () => bar.classList.toggle("stuck", window.scrollY > 0 && bar.getBoundingClientRect().top <= Math.max(0, head.getBoundingClientRect().bottom) + 2);   // (a narrow window's header scrolls away: then the top of the screen)
   if (typeof ResizeObserver !== "undefined") {   // the header can wrap onto two rows in a narrow window
     new ResizeObserver(() => document.documentElement.style.setProperty("--head-h", `${Math.round(head.getBoundingClientRect().height)}px`)).observe(head);
   }
@@ -543,7 +550,6 @@ function bindEvents() {
   };
   $("#mySlot").onchange = (e) => { S.slot = e.target.value; refresh(); };
   $("#poolOn").onchange = (e) => { S.poolOn = e.target.checked; pushPrefs(); refresh(); };
-  $("#phoneBtn").onclick = openPhone;
   $("#leagueBtn").onclick = openLeague;
   $("#trackerBtn").onclick = openTracker;
   wireSegs();
@@ -619,7 +625,7 @@ function renderPool() {
       ch.onclick = () => {
         const c = ch.dataset.c;
         S.poolOff = S.poolOff.includes(c) ? S.poolOff.filter((x) => x !== c) : [...S.poolOff, c];
-        pushPrefs();   // (the same on your phone)
+        pushPrefs();   // (the same in every open copy of the board)
         refresh();
       };
     });
@@ -652,13 +658,14 @@ function fitPool() {   // slide the champion line only when it doesn't fit; slow
 
 /* ------------------------------------------------------------- actions */
 function lock(name, role = null, fromRec = false) {
-  if (!RES) return;
-  if (busy) {
+  if (busy) {   // (also while the engine is still starting: the pick goes in, in order, as soon as it answers)
     queue.push([name, role, fromRec]);
     $("#champInput").value = "";
     updateSuggest();
+    if (!RES) toast(`${name}: kept, it goes in as soon as the AI is ready`);
     return;
   }
+  if (!RES) return;
   const nxt = RES.next;
   if (used().has(name)) return toast(`${name} is not available`);
   CLEARED = null;   // a new draft has started: Undo no longer brings the cleared one back
@@ -848,6 +855,12 @@ async function refresh(afterLock = false) {
     toast("Can't reach the server. Is serve.py running?");
   } finally {
     busy = false;
+    if (RES) document.body.classList.remove("booting");
+    if (holdImgs) {   // (the engine answered, or failed: the champion pictures come now)
+      holdImgs = false;
+      if (RES) try { localStorage.setItem("acp-engine-ok", "1"); } catch (e) { /* private mode */ }
+      renderGrid();
+    }
     $("#analysis").classList.remove("loading");
     saveState();
     if (pending) { pending = false; refresh(); }
@@ -978,7 +991,6 @@ function renderStart() {   // a new draft: which team are you on? (then you only
   $("#phase").hidden = show;
   $("#clock").hidden = show || !following() || !CL.deadline;
   const waiting = show && S.follow && CL.st?.status === "on" && !CL.manual;
-  document.body.classList.toggle("waiting", waiting);   // (the phone shows only the waiting card then)
   if (!show) return;
   if (waiting) return waitingCard(card);   // the client fills it in
   const slots = S.solo && !S.loaded ? `<div class="row"><span>Your pick number in champ select:</span>
@@ -1484,7 +1496,7 @@ function renderGrid() {
   morph($("#grid"), list.map((c) => `<div class="cell ${u.has(c.name) ? "used" : ""} ${hot.has(c.name) ? "hot" : ""}"
       data-name="${esc(c.name)}" title="${esc(c.name)} · ${c.roles.map((r) => ROLE_NAME[r]).join("/") || "no pro games"} · ${pct(c.presence)} presence">
       ${c.presence >= 0.25 ? `<span class="pres">${pct(c.presence)}</span>` : ""}${c.games ? '<span class="info" title="Pro profile (or right-click)">i</span>' : ""}
-      ${img(champImg(c.name), c.name)}<span>${esc(c.name)}</span></div>`).join(""));
+      ${gridImg(c.name)}<span>${esc(c.name)}</span></div>`).join(""));
   $("#gridCount").textContent = `${list.length} champions`;
   document.querySelectorAll("#roleTabs button").forEach((b) => b.classList.toggle("on", b.dataset.role === roleFilter));
   $("#grid").querySelectorAll(".cell:not(.used)").forEach((el) => { el.onclick = () => lock(el.dataset.name); });
@@ -1519,12 +1531,10 @@ async function openProfile(name, role = null) {
   } catch (e) { body.innerHTML = "<p>Couldn't load the profile.</p>"; }
 }
 function closeProfile() {
-  $("#modal").classList.remove("open", "phone-modal", "league-modal");
+  $("#modal").classList.remove("open", "league-modal");
   LG.open = false;
   clearInterval(LG.timer);
-  PH.open = false;
-  clearInterval(PH.timer);
-  if (!PHONE_VIEW) $("#champInput").focus({ preventScroll: true });   // (no jump: the draft at the top stays in view)
+  if (!TOUCH.matches) $("#champInput").focus({ preventScroll: true });   // (no jump: the draft at the top stays in view)
 }
 
 /* ----------------------------------------------------------- analysis */
@@ -1700,7 +1710,7 @@ function liveHTML() {
         </div>
         <div class="wide"><button id="lvReset">Reset score</button></div>
       </div>
-      <div class="live-out"><div class="lv-sum" id="lvSum"></div>
+      <div class="live-out">
         <span class="lv-odds" title="How often pro teams in this spot went on to win (LCK and international games).">Pro odds</span>
         <div class="big" id="lvP"></div><div class="muted" id="lvNote"></div>
         <div class="winbar mini" id="lvBar"><div class="wb-blue" id="lvBlue"></div><div class="wb-red" id="lvRed"></div></div></div>
@@ -1794,14 +1804,6 @@ function applyLiveCard() {
   const head = $("#liveCard h2");
   if (!$("#live") || !g || !S.follow) { LIVE.auto = false; $("#liveCard").classList.remove("auto"); helperLive(null); return; }
   $("#liveCard").classList.add("auto");
-  const sum = $("#lvSum");   // the score in one line (the phone shows this instead of the controls)
-  if (sum) {
-    const lead = (v, what) => `<span class="${v > 0 ? "b" : "r"}">${v > 0 ? "Blue" : "Red"} +${what}</span>`;
-    const bits = [`<b>${fmtClock(g.time)}</b>`, g.state.gold ? lead(g.state.gold, `${Math.abs(g.state.gold).toFixed(1)}k gold`) : "gold even"];
-    for (const [k, l] of LIVE_NUM) if (g.state[k]) bits.push(lead(g.state[k], `${Math.abs(g.state[k])} ${l.toLowerCase()}`));
-    for (const [k, l] of LIVE_BUFF) if (g.state[k]) bits.push(`<span class="${g.state[k] > 0 ? "b" : "r"}">${l}: ${g.state[k] > 0 ? "Blue" : "Red"}</span>`);
-    sum.innerHTML = bits.join(" · ");
-  }
   const set = (id, v) => { const el = $(id); if (el && String(el.value) !== String(v)) { el.value = v; if (el.type === "range") window.fxFill?.(el); } };
   const st = g.state, mins = g.time / 60;
   set("#lvMin", Math.max(5, Math.min(35, Math.round(mins))));
@@ -1919,7 +1921,7 @@ function skillsHTML(sk) {
   if (!sk || !sk.max?.length || !sk.seq) return "";
   const seq = [...sk.seq];
   let h = `<h3>Skill order <span class="h3note">${sk.games} games with Riot timelines</span></h3>`;
-  h += `<div class="skillgrid" style="grid-template-columns:minmax(26px,auto) repeat(${seq.length},minmax(13px,1fr))" role="img" aria-label="Skill order, levels 1 to ${seq.length}: ${seq.join(" ")}">`;
+  h += `<div class="skillgrid" style="grid-template-columns:minmax(26px,auto) repeat(${seq.length},minmax(var(--lv-min,13px),1fr))" role="img" aria-label="Skill order, levels 1 to ${seq.length}: ${seq.join(" ")}">`;
   h += `<div class="hdr"></div>${seq.map((_, i) => `<div class="hdr">${i + 1}</div>`).join("")}`;
   for (const k of "QWER") {
     if (k === "R" && !seq.includes("R")) continue; // e.g. Jayce puts no points in R
@@ -1974,7 +1976,6 @@ async function clientLoop() {
       if (r.status === 404) { CL.st = { status: "outdated" }; renderClient(); return; }   // an older copy of the server
       const st = await r.json();
       if (!r.ok) {
-        if (st.unpaired && PHONE_VIEW) return unpaired();
         CL.st = { status: "error", error: st.error }; renderClient(); return;
       }
       if (CL.web == null) CL.web = st.web;
@@ -1991,14 +1992,6 @@ async function clientLoop() {
       await new Promise((res) => setTimeout(res, 2000));
     }
   }
-}
-
-function unpaired() {   // phone mode: this phone's pairing was reset on the PC. The page then says how to pair again.
-  let last = 0;
-  try { last = Number(sessionStorage.getItem("acp-unpaired")) || 0; sessionStorage.setItem("acp-unpaired", String(Date.now())); } catch (e) { /* */ }
-  if (Date.now() - last > 30000) return location.reload();
-  CL.st = { status: "error", error: "this phone isn't paired any more: on your PC click Phone and scan the code" };
-  renderClient();
 }
 
 function applyClient(st, force = false) {
@@ -2018,9 +2011,7 @@ function applyClient(st, force = false) {
   document.dispatchEvent(new CustomEvent("acp-client", { detail: { phase: st.status === "on" ? st.phase || "" : "" } }));   // (music.js rests in champ select)
   renderClient();
   syncFlags();
-  keepAwake();
   helperDraft();   // (champ select over: the helper's window drops the picks)
-  if (PH.open && (st.phone?.watching || 0) !== PH.watching) refreshPhone();   // a phone just connected (or left)
   const mode = S.follow && st.status === "on" && casualQueue(st);
   showCasualLobby(st, mode);
   if (mode) return;
@@ -2174,22 +2165,14 @@ function renderClient() {   // the status pill in the settings bar
   let state = "off", main = "League client", sub = "not running · open League and the board follows your games";
   const q = st.queue?.name ? ` · ${esc(st.queue.name)}` : "";
   const tb = $("#trackerBtn");   // (the PC: is the draft tracker window open?)
-  if (tb && !PHONE_VIEW) {
+  if (tb) {
     tb.classList.toggle("open", !!st.tracker);
     tb.title = st.tracker ? "The draft tracker is open. Click to open another one."
       : "Draft tracker: a small window that sits on top of the League client in champ select and shows every player's hover, the timer and the best picks, live";
   }
-  const btn = $("#phoneBtn"), watching = st.phone?.watching || 0;   // (the PC: is your phone watching?)
-  if (btn && !PHONE_VIEW) {
-    btn.classList.toggle("watching", watching > 0);
-    btn.title = watching ? `Your phone is watching this board (${watching === 1 ? "1 phone" : `${watching} phones`}). Click for the pairing code.`
-      : "Watch this board on your phone (same Wi-Fi): scan a code once and it follows every pick there too";
-  }
   if (st.status === "server") {
     state = "lost";
-    main = PHONE_VIEW ? "Lost your PC" : "League client";
-    sub = PHONE_VIEW ? "trying again… Is website.bat still open there, and this phone on the same Wi-Fi?"
-      : "can't reach this site's server · is website.bat still open?";
+    sub = "can't reach this site's server · is website.bat still open?";
   }
   else if (st.status === "outdated") sub = "close website.bat and open it again to follow your games";
   else if (st.status === "nohelper") sub = "not connected · click <b>League</b> at the top to connect it";
@@ -2447,18 +2430,13 @@ function startClock() {   // the timer bar under the phase banner, emptying in s
   CL.tick = setInterval(step, 250);
 }
 
-function syncFlags() {   // page-wide states the layout follows (the phone view puts the typing tools away)
-  const b = document.body.classList, on = S.follow && CL.st?.status === "on", lost = CL.st?.status === "server";
-  b.toggle("lost", lost);   // (the server is out of reach: keep the layout, dim what's shown until it's back)
-  if (lost) return;
-  b.toggle("following", following());
-  b.toggle("linked", !!(on && (!CL.manual || following())));   // the League client fills the board in
-  b.toggle("ingame", !!(S.follow && CL.game));
+function syncFlags() {   // the server is out of reach: keep the layout, dim what's shown until it's back
+  document.body.classList.toggle("lost", CL.st?.status === "server");
 }
 
-/* -------------------------------------------- settings shared with your phone */
-// Your champion filter ("Only my champions" and the champions you switched off) is the same on the PC
-// and on your phone: each screen sends a change to the server, the other picks it up from its long poll.
+/* -------------------------------------------- settings shared by every open copy of the board */
+// Your champion filter ("Only my champions" and the champions you switched off) is the same in every tab
+// of the board: each one sends a change to the server, the others pick it up from their long poll.
 const PREFS = { seen: null };
 function prefsOf() { return { poolOn: !!S.poolOn, poolOff: [...S.poolOff] }; }
 function pushPrefs() {
@@ -2469,7 +2447,7 @@ function pushPrefs() {
 }
 function applyPrefs(p) {
   if (!p) return;
-  window.ACPTheme?.fromServer(p);   // a theme picked on another screen (the tracker, your phone)
+  window.ACPTheme?.fromServer(p);   // a theme picked in another window (another tab, the tracker)
   if (!("poolOn" in p) && !("poolOff" in p)) {   // nothing shared yet: share this screen's
     if (PREFS.seen === null) { PREFS.seen = ""; if (!S.poolOn || S.poolOff.length) pushPrefs(); }
     return;
@@ -2485,48 +2463,10 @@ function applyPrefs(p) {
   if (RES) refresh();
 }
 
-/* ------------------------------------------------------- phone mode: the phone */
-// Keep the screen on while there's something to watch. Browsers only allow that on secure (https)
-// pages, which a page from your own PC over Wi-Fi isn't, so most phones get a one-time tip instead.
-const WAKE = { lock: null, asking: false };
-async function keepAwake() {
-  if (!PHONE_VIEW) return;
-  const st = CL.st || {};
-  const want = document.visibilityState === "visible" && st.status === "on"
-    && ["Matchmaking", "ReadyCheck", "ChampSelect", "GameStart", "InProgress", "Reconnect"].includes(st.phase);
-  if (!("wakeLock" in navigator) || WAKE.denied) return wakeTip(want);
-  if (want && !WAKE.lock && !WAKE.asking) {
-    WAKE.asking = true;
-    try {
-      WAKE.lock = await navigator.wakeLock.request("screen");
-      WAKE.lock.addEventListener("release", () => { WAKE.lock = null; });
-    } catch (e) { WAKE.lock = null; WAKE.denied = true; wakeTip(want); }   // (not asked again)
-    WAKE.asking = false;
-  } else if (!want && WAKE.lock) {
-    WAKE.lock.release().catch(() => {});
-    WAKE.lock = null;
-  }
-}
-document.addEventListener("visibilitychange", () => keepAwake());
-function wakeTip(want) {
-  const el = $("#wakeTip");
-  let off = false;
-  try { off = localStorage.getItem("acp-waketip-off") === "1"; } catch (e) { /* */ }
-  el.hidden = off || !want;
-  if (el.hidden || el.dataset.ready) return;
-  el.dataset.ready = "1";
-  const ios = /iPhone|iPad/.test(navigator.userAgent);
-  el.innerHTML = `<span class="wt-gem" aria-hidden="true"></span><span><b>Keep this screen on:</b> your phone may lock while you play.
-    Set ${ios ? "<i>Settings › Display &amp; Brightness › Auto-Lock</i>" : "<i>Settings › Display › Screen timeout</i>"} to 5 minutes or more for your games.</span>
-    <button class="mini" id="wakeTipX" title="Got it">✕</button>`;
-  $("#wakeTipX").onclick = () => { try { localStorage.setItem("acp-waketip-off", "1"); } catch (e) { /* */ } el.hidden = true; };
-}
-
 /* ------------------------------------------------------------ draft tracker */
 // Tracker: champ select in a small window of its own (an Edge/Chrome app window, opened by the site,
-// which can stay on top of the League client); a popup when the PC has neither; on a phone, this tab.
+// which can stay on top of the League client); a popup when the PC has neither.
 async function openTracker() {
-  if (PHONE_VIEW) { location.href = "/tracker.html"; return; }
   try {
     const r = await fetch("/api/window", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ open: "tracker" }) });
     const d = await r.json();
@@ -2534,129 +2474,6 @@ async function openTracker() {
   } catch (e) { /* an older copy of the server: a popup instead */ }
   const w = window.open("/tracker.html", "acp-tracker", "popup,width=480,height=900");
   if (!w) location.href = "/tracker.html";
-}
-
-/* ---------------------------------------------------------- phone mode: the PC */
-// The Phone button: turn phone mode on, show the pairing QR code, see when your phone is watching.
-const PH = { open: false, timer: null, st: null, watching: 0, forgetArmed: 0, busy: false, mode: "" };
-async function phoneApi(body) {
-  const r = await fetch("/api/phone", body
-    ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
-    : { cache: "no-store" });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || `the server answered ${r.status}`);
-  return d;
-}
-async function openPhone() {
-  const modal = $("#modal");
-  PH.open = true;
-  PH.mode = "";
-  $("#modalBody").innerHTML = `<div class="phone-pair"><h2 class="pp-title">Watch on your phone</h2><p class="muted">Loading…</p></div>`;
-  modal.classList.add("open", "phone-modal");
-  await refreshPhone(true);
-  clearInterval(PH.timer);
-  PH.timer = setInterval(() => (PH.open ? refreshPhone() : clearInterval(PH.timer)), 2500);
-}
-async function refreshPhone(full = false) {
-  if (PH.busy) return;   // (a button's request is on its way: its answer redraws the window)
-  try { PH.st = await phoneApi(); } catch (e) { PH.st = { error: e.message }; }
-  if (!PH.busy) renderPhonePair(full);
-}
-async function phoneAction(body) {
-  PH.busy = true;
-  try { PH.st = await phoneApi(body); } catch (e) { PH.st = { error: e.message }; }
-  PH.busy = false;
-  renderPhonePair(true);
-}
-const agoText = (s) => (s < 15 ? "just now" : s < 90 ? "a minute ago" : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`);
-function renderPhonePair(full) {
-  if (!PH.open) return;
-  const st = PH.st || {}, box = $("#modalBody");
-  const head = `<h2 class="pp-title">Watch on your phone</h2>`;
-  const mode = st.error ? `error:${st.error}` : st.on ? `on:${st.url}` : "off";
-  if (!full && mode === PH.mode && mode !== `on:${st.url}`) return;   // nothing new to draw
-  if (mode !== PH.mode) full = true;
-  PH.mode = mode;
-  if (st.error) {
-    box.innerHTML = `<div class="phone-pair">${head}<p class="pp-lead">Couldn't reach phone mode: ${esc(st.error)}.</p>
-      <p class="muted">Close website.bat and open it again (the site may be an older copy), then try once more.</p></div>`;
-    return;
-  }
-  if (!st.on) {
-    PH.watching = 0;
-    box.innerHTML = `<div class="phone-pair">${head}
-      <p class="pp-lead">Your phone shows this same board, live: every ban and pick, whose turn it is and the timer, then your game's win chance. Handy while League is full screen.</p>
-      <div class="pp-off"><button class="gold pp-big" id="ppOn">Turn on phone mode</button></div>
-      <ul class="pp-notes">
-        <li>Your phone needs to be on the <b>same Wi-Fi</b> as this PC.</li>
-        <li>Windows may ask whether <b>Python</b> can use your network: click <b>Allow access</b>.</li>
-        <li>Only a phone that scans your code gets in, and your Riot key and account stay on this PC.</li>
-      </ul></div>`;
-    $("#ppOn").onclick = (e) => { e.target.disabled = true; e.target.textContent = "Turning on…"; phoneAction({ on: true }); };
-    return;
-  }
-  if (full || !$("#ppStatus")) {
-    const others = (st.others || []).map((u) => `<code>${esc(u.replace(/^http:\/\//, ""))}</code>`).join(" or ");
-    box.innerHTML = `<div class="phone-pair">${head}
-      <div class="pp-grid">
-        ${st.url ? `<div class="pp-qr" title="Scan this with your phone's camera">${st.qr}</div>`
-          : `<div class="pp-qr none"><span>No code yet</span></div>`}
-        <div class="pp-side">
-          <ol class="pp-steps"><li><span>Open your phone's <b>camera</b></span></li><li><span>Point it at the code</span></li><li><span>Tap the link that pops up</span></li></ol>
-          <div id="ppStatus"></div>
-        </div>
-      </div>
-      ${st.url ? `<p class="pp-type">Can't scan it? Type this into your phone's browser:<br><code>${esc(st.url.replace(/^http:\/\//, ""))}</code></p>` : ""}
-      <details class="pp-help"><summary>Phone can't open it?</summary><ul>
-        <li><b>Same Wi-Fi.</b> The phone has to be on the same network as this PC: not on mobile data, and not on a guest Wi-Fi (those keep devices apart).</li>
-        <li><b>Windows Firewall.</b> If Windows asked about Python and you clicked Cancel: open <i>Windows Security › Firewall &amp; network protection › Allow an app through firewall</i>, click <i>Change settings</i> and tick <b>Python</b> under <b>Private</b>.</li>
-        <li><b>Network set to Public.</b> Windows keeps phones out on a Public network: <i>Settings › Network &amp; internet › Wi-Fi</i> (or <i>Ethernet</i>) › your network, and choose <b>Private network</b>.</li>
-        ${others ? `<li><b>Another network.</b> This PC has more than one address. If your phone is on the other network, type ${others}</li>` : ""}
-        <li><b>It worked before.</b> A paired phone stays paired: bookmark the page to open it again. If your router gives this PC a new address (after a restart, say), scan the code once more.</li>
-      </ul></details>
-      <div class="pp-foot">
-        <button class="linkish" id="ppForget" title="Makes a new code: phones paired so far have to scan again">New code (unpair phones)</button>
-        <button class="linkish" id="ppOff" title="The site is only on this PC again (phones are kept paired for next time)">Turn off phone mode</button>
-      </div></div>`;
-    $("#ppForget").onclick = (e) => {
-      if (Date.now() - PH.forgetArmed > 4000) {   // two clicks: it unpairs every phone
-        PH.forgetArmed = Date.now();
-        e.target.textContent = "Click again to unpair your phones";
-        setTimeout(() => { if ($("#ppForget")) $("#ppForget").textContent = "New code (unpair phones)"; }, 4000);
-        return;
-      }
-      PH.forgetArmed = 0;
-      phoneAction({ forget: true }).then(() => toast("New code: phones have to scan it again"));
-    };
-    $("#ppOff").onclick = () => phoneAction({ on: false }).then(() => toast("Phone mode is off: the site is only on this PC again"));
-  }
-  const devices = st.devices || [], live = devices.filter((d) => d.watching);
-  let html;
-  if (!st.url) {
-    const errs = Object.entries(st.errors || {});
-    html = `<div class="pp-status warn"><span class="pp-gem"></span><span>${!(st.addresses || []).length
-      ? "This PC doesn't seem to be on a network. Connect it to your Wi-Fi or router."
-      : `Can't open the site to your network${errs.length ? ` on ${esc(errs.map(([ip]) => `${ip}:${st.port}`).join(", "))}` : ""}: another program may be using port ${st.port}.`}</span></div>
-      <button id="ppRetry">Try again</button>`;
-  } else if (live.length) {
-    html = `<div class="pp-status live"><span class="pp-gem"></span><span><b>${esc(live.map((d) => d.name).join(", "))}</b> ${live.length > 1 ? "are" : "is"} watching.
-      It follows every pick from here on.</span></div>`;
-  } else {
-    html = `<div class="pp-status wait"><span class="pp-gem"></span><span>Waiting for your phone…</span></div>`;
-  }
-  const past = devices.filter((d) => !d.watching).slice(0, 3);
-  if (past.length) html += `<div class="pp-seen">Seen earlier: ${past.map((d) => `${esc(d.name)} (${agoText(d.ago)})`).join(", ")}</div>`;
-  const el = $("#ppStatus");
-  if (el.dataset.html !== html) {
-    el.dataset.html = html;
-    el.innerHTML = html;
-    if ($("#ppRetry")) $("#ppRetry").onclick = () => phoneAction({ on: true });
-  }
-  if (live.length > PH.watching && !full) {   // it just connected
-    toast(`${live[0].name} connected: it shows this board now`);
-    el.querySelector(".pp-status")?.classList.add("just");
-  }
-  PH.watching = live.length;
 }
 
 /* ------------------------------------------------------- your build */
@@ -2921,12 +2738,11 @@ document.addEventListener("toggle", (e) => {   // remember whether the all-pairs
 }, true);
 
 /* A finished draft: the champion list folds away (Show champions brings it back) and the live game moves
-   into the middle of the board, between the two teams, so the game itself is in view without scrolling.
-   (On a phone the live game already leads the page in game, so it stays where it is there.) */
+   into the middle of the board, between the two teams, so the game itself is in view without scrolling. */
 function placeLive() {
   const live = $("#liveCard"), center = document.querySelector(".center");
   if (!live || !center) return;
-  const inBoard = !!RES?.complete && !document.body.classList.contains("phone");
+  const inBoard = !!RES?.complete;
   if (inBoard && live.parentElement !== center) $("#wbNote").after(live);
   else if (!inBoard && live.parentElement === center) $("#analysis").append(live);
 }

@@ -3,15 +3,16 @@
    exactly as they ask the local site, and this answers right here in the browser instead of a server.
    The engine (the same Python as the local site, running in Pyodide) lives in a background worker
    (engine-worker.js); the champion list and the Lab report are plain files; settings stay in this
-   browser. Following the League client, phone mode, the tracker window and Riot look-ups need the PC. */
+   browser. Following the League client, the tracker window and Riot look-ups need the PC. */
 (() => {
   const realFetch = window.fetch.bind(window);
-  const V = "8b48a15542";   // (build_web.py: this build's stamp, so a browser never mixes files from two builds)
+  const V = "b126162b91";   // (build_web.py: this build's stamp, so a browser never mixes files from two builds)
   const BASE = new URL(".", document.currentScript?.src || location.href);   // where the site's files are
   const file = (p) => `${new URL(p, BASE).href}?v=${V}`;
   const STATIC = { "/api/meta": "data/meta.json", "/api/lab": "data/lab.json", "/api/lab_games": "data/lab_games.json" };
   const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
   document.documentElement.classList.add("web");
+  window.ACP_BUILD = V;   // this copy's build, to compare with build-info.json's "stamp" (docs/installable-app.md)
 
   // ---- settings (theme, champion filter): this browser's own storage
   const PREFS = "acp-web-prefs";
@@ -157,9 +158,13 @@
       // says "not connected" at once
       const gone = e instanceof TypeError;
       if (!gone && CL.st.status === "on" && Date.now() - CL.okAt < GRACE_MS) return [null, 1000];
-      return [{ status: "nohelper" }, 3000];
+      // no helper: looked for every 3 s for the first half minute, then every 10 s (each miss is a failed
+      // request in the browser's console); coming back to the page, or the League button, looks at once
+      CL.misses = (CL.misses || 0) + 1;
+      return [{ status: "nohelper" }, CL.misses < 10 ? 3000 : 10000];
     }
     CL.okAt = Date.now();
+    CL.misses = 0;
     if (!raw.client) return [{ status: "off", helper: raw.helper, helperTheme: raw.theme }, 3000];
     let st;
     try {
@@ -514,6 +519,7 @@
       return json(prefs());
     }
     if (path === "/api/ping") return json({ app: "ai-counter-picker", web: true });
+    if (path === "/api/my-pool") return json({ riot_id: null, games: 0, main_role: null, roles: {}, web: true });   // (the same as the engine's answer here, without waiting for it: the board draws at once)
     if (path === "/api/mystats") {   // (one look-up at a time: a role switch waits for a read that's under way)
       const run = MS.chain.then(() => myStats(url.searchParams));
       MS.chain = run.catch(() => {});
@@ -526,7 +532,7 @@
     }
     if (path === "/api/games") return json([]);
     if (path === "/api/game") return json({ error: "Replaying a pro game (judged only with the games played before it) needs the desktop version." }, 400);
-    if (path.startsWith("/api/players") || ["/api/phone", "/api/window", "/api/quit"].includes(path)) {
+    if (path.startsWith("/api/players") || ["/api/window", "/api/quit"].includes(path)) {
       return json({ error: "That needs the desktop version (it runs on your PC next to League)." }, 404);
     }
     return engine(method, path, url.search.slice(1), typeof init.body === "string" ? init.body : "");

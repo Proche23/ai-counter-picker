@@ -17,9 +17,12 @@ async function bytes(url) {
 
 const started = (async () => {
   say("Loading Python…");
+  // the engine's code and statistics download while Python loads (not after it: a first visit is seconds quicker)
+  const files = Promise.all([bytes(`engine/acp.zip?v=${V}`), bytes(`engine/snapshot.bin?v=${V}`)]);
+  files.catch(() => {});   // (a failure is reported below, once Python is there to wait for it)
   py = await loadPyodide({ indexURL: PYODIDE });
   say("Loading the engine…");
-  const [code, snap] = await Promise.all([bytes(`engine/acp.zip?v=${V}`), bytes(`engine/snapshot.bin?v=${V}`)]);
+  const [code, snap] = await files;
   py.unpackArchive(code, "zip", { extractDir: "/app" });
   py.FS.writeFile("/app/snapshot.bin", snap);
   say("Reading the pro statistics…");

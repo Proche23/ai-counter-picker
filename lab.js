@@ -317,7 +317,7 @@ function regionsTest(lab) {
     <p class="lead">${(rt.games_total || 0).toLocaleString()} pro games from ${rt.regions_seen?.length || 0} regions (${esc(DOMESTIC_ORDER.slice(3).filter((r) => (rt.regions_seen || []).includes(r)).join(", ") || "other regions")}${(rt.regions_seen || []).includes("Cross-region") ? ", plus Rift Rivals and the Mid-Season Cup" : ""} next to LCK, LPL and internationals), each predicted before its result. The same walk-forward test ran under each setting below, and the settings are compared on the same games.</p>
     <p><b>Verdict:</b> ${esc(rec.text || "").replace(/\*\*/g, "")}</p>
     <h3>Does other regions' knowledge predict LCK / LPL / international games better?</h3>
-    <div style="overflow-x:auto"><table class="t"><thead><tr><th>Setting</th><th>Team + draft</th><th>Draft only</th><th>Inter&shy;national</th><th>LCK vs LPL</th><th>Team + draft log-loss vs today</th><th>Draft only log-loss vs today</th><th></th></tr></thead><tbody>${cfgRows}</tbody></table></div>
+    <div style="overflow-x:auto"><table class="t"><thead><tr><th>Setting</th><th>Team + draft</th><th>Draft only</th><th>Inter&shy;national</th><th>LCK vs LPL</th><th>Team + draft log-loss vs today</th><th>Draft only log-loss vs today</th><th><span class="sr-only">Verdict</span></th></tr></thead><tbody>${cfgRows}</tbody></table></div>
     <p class="muted">International = all Worlds / MSI / EWC / First Stand games; LCK vs LPL = the ones between an LCK and an LPL team. Log-loss rewards honest percentages; lower is better. Under each change: its 95% range. "Better" means the whole range is below zero.</p>
     <div class="twocol"><div><h3>How well LCK / LPL knowledge predicts each region</h3>
       <p class="muted">C = champion stats from LCK / LPL / internationals only; "own data" = the best setting that also learned from that region's games.</p>
@@ -362,7 +362,7 @@ function moreRegions(m) {
       <div style="overflow-x:auto"><table class="t"><thead><tr><th>Region</th><th>Games</th><th>Draft only</th><th>Team + draft</th><th>vs LCK</th></tr></thead><tbody>${rows}</tbody></table></div></div>
       ${p ? `<div><h3>Pick likelihood: other regions' picks and bans now count (adopted)</h3>
       <p class="muted">The enemy-pick predictor on ${p.decisions.toLocaleString()} real LCK / LPL / international pick decisions (${p.windows} time windows): how often the real pick was among its top guesses, before and after.</p>
-      <div style="overflow-x:auto"><table class="t"><thead><tr><th></th><th>Before</th><th>Now</th><th>Change (95% range)</th></tr></thead><tbody>${pk}</tbody></table></div></div>` : ""}</div>`;
+      <div style="overflow-x:auto"><table class="t"><thead><tr><th>Shortlist</th><th>Before</th><th>Now</th><th>Change (95% range)</th></tr></thead><tbody>${pk}</tbody></table></div></div>` : ""}</div>`;
 }
 
 function leagues(lab) {
@@ -564,7 +564,7 @@ function winPaths(lab) {
     <div class="bars">${bars}</div>${axis(0, 0.4)}
     <div style="overflow-x:auto;margin-top:12px"><table class="t"><thead><tr><th>Path</th><th>Median length</th><th>Pre-game favorite won</th><th>Winner took last Baron</th><th>Soul</th><th>Last Elder</th><th>Lead locked in by</th></tr></thead><tbody>${rows}</tbody></table></div>
     <div class="twocol" style="margin-top:12px"><div><h3>How each tempo wins</h3><div style="overflow-x:auto"><table class="t"><thead><tr><th>Winner's comp</th>${order.map((p) => `<th>${esc(p)}</th>`).join("")}</tr></thead><tbody>${trow}</tbody></table></div></div>
-    <div><h3>Favorites vs upsets</h3><div style="overflow-x:auto"><table class="t"><thead><tr><th></th>${order.map((p) => `<th>${esc(p)}</th>`).join("")}</tr></thead><tbody>${urow}</tbody></table></div>
+    <div><h3>Favorites vs upsets</h3><div style="overflow-x:auto"><table class="t"><thead><tr><th>Result</th>${order.map((p) => `<th>${esc(p)}</th>`).join("")}</tr></thead><tbody>${urow}</tbody></table></div>
       <p class="muted">When the winner's gold lead was locked in for good: ${Object.entries(lk).map(([k, v]) => `${esc(k)} ${pct(v)}`).join(" · ")}.</p></div></div></section>`;
 }
 
@@ -714,9 +714,32 @@ async function openInBoard(id) {
   location.href = "./";
 }
 
+// the web version's game list comes packed (build_web.py: each repeated name stored once, by number); the PC's
+// server sends the games as they are
+const LAB_NAMES = new Set(["event", "league", "fp", "sp", "winner", "why", "path"]);
+function unpackGames(d) {
+  if (Array.isArray(d) || d?.v !== 2) return d || [];
+  const T = d.strings, s = (i) => (i == null ? null : T[i]);
+  const side = (o, f) => { if (o == null) return null; const r = {}; for (const k in o) r[k] = f(o[k]); return r; };
+  return d.rows.map((row) => {
+    const g = {};
+    d.keys.forEach((k, j) => {
+      let v = row[j];
+      if (LAB_NAMES.has(k)) v = s(v);
+      else if (k === "champs" || k === "ident") v = side(v, (b) => (Array.isArray(b) ? b.map(s) : s(b)));
+      else if (k === "order") v = v == null ? null : v.map(s);
+      else if (k === "plans") v = side(v, (b) => b.map(s));
+      g[k] = v;
+    });
+    return g;
+  });
+}
+
 async function loadGames() {
   try {
-    [GAMES, META] = await Promise.all([(await fetch("/api/lab_games")).json(), (await fetch("/api/meta")).json()]);
+    const [games, meta] = await Promise.all([(await fetch("/api/lab_games")).json(), (await fetch("/api/meta")).json()]);
+    GAMES = unpackGames(games);
+    META = meta;
   } catch (e) { return; }
   if (!GAMES.length) { $("#gamesCard").style.display = "none"; return; }
   $("#gq").addEventListener("input", () => { shown = 40; renderGames(); });

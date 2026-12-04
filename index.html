@@ -2,18 +2,24 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script src="web-shim.js?v=8b48a15542"></script>
+<script src="web-shim.js?v=b126162b91"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="League of Legends draft advisor built on pro games: what to pick and ban each turn, each team's win chance, builds, and your own stats next to the pros. Free, in your browser.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="AI Counter Picker">
+<meta property="og:title" content="AI Counter Picker: the draft board">
+<meta property="og:description" content="League of Legends draft advisor built on pro games: what to pick and ban each turn, each team's win chance, builds, and your own stats next to the pros. Free, in your browser.">
+<meta name="twitter:card" content="summary">
 <meta name="theme-color" content="#010a13">
 <title>AI Counter Picker</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect x=%276%27 y=%276%27 width=%2720%27 height=%2720%27 transform=%27rotate(45 16 16)%27 fill=%27%23010a13%27 stroke=%27%23c8aa6e%27 stroke-width=%273%27/%3E%3Crect x=%2712%27 y=%2712%27 width=%278%27 height=%278%27 transform=%27rotate(45 16 16)%27 fill=%27%230ac8b9%27/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=8b48a15542">
-<script src="theme.js?v=8b48a15542"></script>
+<link rel="stylesheet" href="style.css?v=b126162b91">
+<script src="theme.js?v=b126162b91"></script>
 </head>
-<body>
+<body class="booting">
 <!-- the tabs: the draft board (pro games), My Stats (your own games next to the pros) and the Ranked Ladder
      (the draft board at your rank, from every ranked game there: LoLalytics, read on this PC; not on the website) -->
 <nav class="modebar" id="modeBar" aria-label="Draft board, My Stats or Ranked Ladder">
@@ -31,7 +37,6 @@
   <div class="actions">
     <button id="leagueBtn" data-state="none" title="Your League client: is the board connected to it? Click for details"><span class="lg-gem" aria-hidden="true"></span><span class="lg-txt">League</span></button>
     <button id="trackerBtn" aria-label="Tracker" title="Draft tracker: a small window that sits on top of the League client in champ select and shows every player's hover, the timer and the best picks, live"><span class="tk-gem" aria-hidden="true"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="10" rx="1"/><rect x="8" y="7" width="5" height="4"/></svg><span class="ut-label">Tracker</span></button>
-    <button id="phoneBtn" aria-label="Phone" title="Watch this board on your phone (same Wi-Fi): scan a code once and it follows every pick there too"><span class="ph-gem" aria-hidden="true"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="4.5" y="1.5" width="7" height="13" rx="1.5"/><path d="M7 12.2h2"/></svg><span class="ut-label">Phone</span></button>
     <button data-theme-btn title="Theme">Theme</button>
     <span class="sep" aria-hidden="true"></span>
     <button id="undoBtn" aria-label="Undo" title="Undo last step (Backspace in an empty box)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3 2.5 6l3 3"/><path d="M2.5 6h7a4 4 0 0 1 0 8H7"/></svg><span class="ut-label">Undo</span></button>
@@ -57,7 +62,7 @@
 <!-- What you change most is a row of big one-click buttons (the lit one is the current choice). Each row
      stands for a dropdown kept out of sight, which still holds the value for the rest of the page. -->
 <section class="settings">
-  <div class="client" id="client" data-state="off" hidden>
+  <div class="client" id="client" data-state="off">
     <span class="client-gem" aria-hidden="true"></span>
     <span class="client-txt" id="clientTxt"><b>League client</b>looking for it…</span>
     <label class="chk" title="On: the board fills itself in from your League client (queue, bans, picks, the timer, then the live score). Nothing is ever clicked in your client."><input type="checkbox" id="followOn" checked> Follow</label>
@@ -96,7 +101,6 @@
   <label class="chk" title="Suggest only champions you've played in this role"><input type="checkbox" id="poolOn"> Only my champions</label>
   <div class="pool" id="poolChips"></div>
 </section>
-<div class="wake-tip" id="wakeTip" hidden></div>
 
 <section id="casualLobby" class="card" hidden></section>
 <main class="board">
@@ -115,6 +119,8 @@
       <div class="clock" id="clock" hidden><i></i></div>
       <div class="reveal-fx" id="revealFx" aria-hidden="true"></div>
     </div>
+    <script>/* a new draft (as renderStart in app.js decides): the "Which team are you on?" card keeps its place from the first paint */
+    try { const s = JSON.parse(localStorage.getItem("acp-draft-v1") || "null"); if (!s || (![...(s.blue || []), ...(s.red || []), ...(s.blueBans || []), ...(s.redBans || [])].length && !s.sideChosen && !s.replay)) { document.getElementById("startCard").hidden = false; document.getElementById("phase").hidden = true; } } catch (e) { /* private mode: drawn by app.js */ }</script>
     <div class="meter" id="meter" title="Win model: each side's chance to win, from pro head-to-head and synergy records. Point at a suggestion to see where it would put the bar">
       <span class="m-num blue" id="mBlue">50.0<small>%</small></span>
       <div class="winbar" id="winbar"><div class="wb-blue" id="wbBlue"></div><div class="wb-red" id="wbRed"></div><i class="wb-was" aria-hidden="true"></i><i class="wb-seam" aria-hidden="true"></i></div>
@@ -179,11 +185,11 @@
   <span id="modelBadge"></span>
   <span>Pro match data: <a href="https://lol.fandom.com" target="_blank" rel="noopener">Leaguepedia</a> (CC BY-SA 3.0) · Game data &amp; icons: Riot Data Dragon · Not endorsed by Riot Games.</span>
 <span class="legal">AI Counter Picker isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. Pro match data from Leaguepedia (CC BY-SA 3.0).</span></footer>
-<script src="fx.js?v=8b48a15542"></script>
-<script src="music.js?v=8b48a15542"></script>
-<script src="matchups.js?v=8b48a15542"></script>
-<script src="mystats.js?v=8b48a15542"></script>
-<script src="casual-lobby.js?v=8b48a15542"></script>
-<script src="app.js?v=8b48a15542"></script>
+<script src="fx.js?v=b126162b91"></script>
+<script src="music.js?v=b126162b91"></script>
+<script src="matchups.js?v=b126162b91"></script>
+<script src="mystats.js?v=b126162b91"></script>
+<script src="casual-lobby.js?v=b126162b91"></script>
+<script src="app.js?v=b126162b91"></script>
 </body>
 </html>

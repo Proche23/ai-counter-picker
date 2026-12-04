@@ -16,7 +16,7 @@ Put it online for free, for example:
 
 Refresh the data: on the PC run update.bat (new pro games), then py build_web.py, then upload again.
 
-Not in the browser version (they need the PC next to League): following the League client, phone mode,
+Not in the browser version (they need the PC next to League): following the League client,
 the tracker window, Riot-key look-ups, the Players page and pro-game replays.
 
 If you put it online for others: Riot asks every public fan site to register at developer.riotgames.com
