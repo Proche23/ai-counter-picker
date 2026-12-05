@@ -6,7 +6,7 @@
    browser. Following the League client, the tracker window and Riot look-ups need the PC. */
 (() => {
   const realFetch = window.fetch.bind(window);
-  const V = "0a7d811da6";   // (build_web.py: this build's stamp, so a browser never mixes files from two builds)
+  const V = "b7db409fbe";   // (build_web.py: this build's stamp, so a browser never mixes files from two builds)
   const BASE = new URL(".", document.currentScript?.src || location.href);   // where the site's files are
   const file = (p) => `${new URL(p, BASE).href}?v=${V}`;
   const STATIC = { "/api/meta": "data/meta.json", "/api/lab": "data/lab.json", "/api/lab_games": "data/lab_games.json" };
@@ -96,7 +96,7 @@
   // engine turns that into the board's state (the same Python as the PC version), and the page's live
   // request (/api/client) is answered like the PC version's: at once when something changed, else when it does.
   const HELPER = "http://127.0.0.1:8799";
-  const HELPER_NEWEST = "2.3";   // (build_web.py: web/league-helper.ps1's version; an older helper still works, and the League window offers this one)
+  const HELPER_NEWEST = "2.4";   // (build_web.py: web/league-helper.ps1's version; an older helper still works, and the League window offers this one)
   // Nothing may stop the board following for good: every look at the helper and every read by the engine has
   // a time limit, a look that never ends is given up on, and a hidden page looks again as soon as it's shown.
   const ASK_MS = 8000, PARSE_MS = 20000, GRACE_MS = 12000;   // (a read by the engine takes well under a second)
@@ -135,6 +135,35 @@
     realFetch(`${HELPER}/theme?d=${encodeURIComponent(JSON.stringify(th))}`, { cache: "no-store" }).catch(() => { TH.id = ""; });
   }
   document.addEventListener("acp-theme", () => { TH.id = ""; sendTheme(); });
+  // (helper 2.4) this page's music changed (on/off, the volume, it started playing): told to the helper, so the
+  // site's pages open at its other addresses, and the helper window's slider, follow it. A slider being dragged
+  // sends at most one every 150 ms, and the last one always.
+  const MU = { helper: "", t: 0, last: 0, pending: null };
+  function sendMusic() {
+    const m = MU.pending;
+    MU.pending = null;
+    MU.last = Date.now();
+    if (!m || !MU.helper || olderThan(MU.helper, "2.4")) return;
+    realFetch(`${HELPER}/music?d=${encodeURIComponent(JSON.stringify(m))}`, { cache: "no-store" }).catch(() => {});
+  }
+  document.addEventListener("acp-music-out", (e) => {
+    MU.pending = e.detail;
+    clearTimeout(MU.t);
+    MU.t = setTimeout(sendMusic, Math.max(0, 150 - (Date.now() - MU.last)));
+  });
+  // The pages that don't follow your client (the Lab, Players...) play the music too: they only ask the helper
+  // about the music, every 2.5 s (6 s in a background tab; every 15 s while no helper answers).
+  function musicLook() {
+    if (CL.started || !window.ACPMusic) return;   // (the board: its look at the client brings the music too)
+    const stop = new AbortController(), t = setTimeout(() => stop.abort(), 4000);
+    realFetch(`${HELPER}/music`, { cache: "no-store", signal: stop.signal }).then((r) => (r.ok ? r.json() : null)).then((o) => {
+      if (!o || !o.helper || olderThan(o.helper, "2.4")) return 15000;
+      MU.helper = o.helper;
+      window.ACPMusic.remote(o.music);
+      return document.hidden ? 6000 : 2500;
+    }).catch(() => 15000).then((next) => { clearTimeout(t); setTimeout(musicLook, next); });
+  }
+  setTimeout(musicLook, 4000);
   async function askHelper() {   // what the client shows right now, through the helper
     const quiet = prefs().quietInGame === true ? 1 : 0;   // (the live score in game, unless "Quiet during games" is on)
     const stop = new AbortController(), t = setTimeout(() => stop.abort(), ASK_MS);
@@ -165,6 +194,8 @@
     }
     CL.okAt = Date.now();
     CL.misses = 0;
+    MU.helper = raw.helper;
+    if (!olderThan(raw.helper, "2.4")) window.ACPMusic?.remote?.(raw.music);   // (2.4: the music, as every page of the site has it)
     if (!raw.client) return [{ status: "off", helper: raw.helper, helperTheme: raw.theme }, 3000];
     let st;
     try {

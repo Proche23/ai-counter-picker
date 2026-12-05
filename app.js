@@ -52,7 +52,13 @@ let BOARD_SEEN = false;   // champions already there when the page opens don't f
 function born(key, present) {   // a champion locked in under 0.7 s ago keeps its flash going across re-renders
   present.add(key);
   const now = performance.now();
-  if (!BORN.has(key)) BORN.set(key, BOARD_SEEN ? now : -1e9);
+  if (!BORN.has(key)) {
+    BORN.set(key, BOARD_SEEN ? now : -1e9);
+    if (BOARD_SEEN) requestAnimationFrame(() => {   // a lock-in: the region's signature moment, from that champion
+      const el = [...document.querySelectorAll(".fresh")].pop(), r = el?.getBoundingClientRect();
+      if (r?.width) window.ACPFx?.sig?.(r.left + r.width / 2, r.top + r.height / 2);
+    });
+  }
   const age = now - BORN.get(key);
   return age < 700 ? { cls: " fresh", css: `--born:-${Math.round(age)}ms;` } : { cls: "", css: "" };
 }
@@ -1826,8 +1832,21 @@ function applyLiveCard() {
 
 function buildHTML(bd) {
   if (!bd) return `<h2>Runes &amp; items</h2><p class='muted'>No pro games for this champion in this role.</p>`;
-  return `<h2>Runes · ${esc(bd.champion)} <span class="muted">(${ROLE_NAME[bd.role]}, ${bd.n} pro games)</span></h2>`
-    + runesHTML(bd) + spellsHTML(bd) + itemsHTML(bd) + skillsHTML(bd.skills);
+  return `<h2>Runes · ${esc(bd.champion)} <span class="muted">(${ROLE_NAME[bd.role]}, ${bd.standard ? "standard build" : `${bd.n} pro games`})</span></h2>`
+    + stdNote(bd) + runesHTML(bd) + spellsHTML(bd) + itemsHTML(bd) + skillsHTML(bd.skills);
+}
+// A champion pros haven't played in this role (Sion jungle): the standard build, and where each part of it came from
+// (builds.py standard_build: its own pro build from its main role, and what pros on champions like it run here).
+function stdNote(bd) {
+  const s = bd?.standard;
+  if (!s) return "";
+  const own = s.from_role ? `${esc(bd.champion)}'s ${esc(ROLE_NAME[s.from_role] || s.from_role)} build (${s.from_n} pro games)` : "";
+  const like = s.like ? `${esc(s.like)} (${s.like_n} pro games)` : "";
+  const parts = own && like
+    ? (s.runes_from_like ? `items and skill order from ${own}; runes, summoner spells and starting items from ${like}`
+                         : `runes, items and skill order from ${own}; the level-1 spot from ${like}`)
+    : own ? `from ${own}` : `what ${like} run (no pro has played ${esc(bd.champion)} yet, so there's no skill order)`;
+  return `<p class="muted std-note">No pro games of ${esc(bd.champion)} as ${esc(ROLE_NAME[bd.role] || bd.role)} yet, so this is the standard build: ${parts}.</p>`;
 }
 function runesHTML(bd) {   // the rune page, other keystones, and lane-dependent choices
   const pg = bd.page;
@@ -2529,6 +2548,7 @@ function renderMyBuild() {
     if (req !== MB.req) return;   // a newer click or pick came in meanwhile
     MB.data = d;
     MB.advice = "";
+    helperDraft();   // (your champion's runes in the League helper's window, once it's locked in)
     $("#mbBody").innerHTML = '<div id="mbAdvice"></div>' + myBuildHTML(d);
     updateBuildAdvice();
     autoScrollBuild(cur);
@@ -2600,7 +2620,7 @@ function helperItems(d, player, buy) {   // the build path's first 6 items with 
     const route = (alt && alt.keystone === player.runes?.[0] ? alt.items : d.buy_path || []).filter((n) => META.items[n]);
     HI.build = { v: VER, champ: d.champ, path: route.slice(0, 6).map((n) => ({ id: id(n), name: n, have: owned.has(id(n)) })),
                  next: buy && META.items[buy.item] ? { id: id(buy.item), name: buy.item, why: buy.why } : null,
-                 start: helperStart(d.build, id, owned) };
+                 start: helperStart(d.build, id, owned), spot: helperSpot(d.build) };
   }
   helperSend();
 }
@@ -2613,6 +2633,25 @@ function helperStart(bd, id, owned) {
   const vs = tl?.start_now?.items;
   const combo = vs?.length ? vs : usual.length ? usual : bd?.start?.length ? [[bd.start[0], 1]] : [];
   return combo.filter(([n]) => META.items[n]).slice(0, 4).map(([n, c]) => ({ id: id(n), name: n, n: c || 1, have: owned.has(id(n)) }));
+}
+// How pros on the champion start the game (helper 2.4; builds.py start_spot): a jungler's start camp and the camp
+// after it, or where a laner spends level 1, with how often. {kind, top: [[label, share]], then, n, role} or null.
+function helperSpot(bd) {
+  const s = bd?.start_spot;
+  if (!s?.top?.length) return null;
+  return { kind: s.kind, top: s.top.slice(0, 3), then: s.then || null, n: s.n, role: !!s.role };
+}
+// Your own champion once it's locked in (helper 2.4): the pro rune page the board shows for it (against your lane
+// opponent when there's a matchup page), with Data Dragon's pictures, and how pros on it start the game.
+function helperMine() {
+  const me = myBuildPicks().find((p) => p.me), d = MB.data, bd = d?.build;
+  if (!me || !bd?.page || d.champ !== me.champ) return null;
+  const mp = bd.vs_runes?.page ? bd.vs_runes : null, pg = mp ? mp.page : bd.page;
+  const r = (n) => ({ name: n, icon: META.runes[n] || "" });
+  return { champ: me.champ, key: BY_NAME[me.champ]?.id || "", n: mp ? mp.n : bd.n, games: mp ? mp.page_games : null, vs: mp ? mp.opp : "",
+           share: mp ? null : (pg.share ?? null), keystone: r(pg.keystone), prim: (pg.primary_runes || []).map(r),
+           sec: (pg.secondary_runes || []).map(r), shards: pg.shards || [], spot: helperSpot(bd),
+           std: bd.standard ? (bd.standard.like || bd.champion || "") : "" };   // (no pro games in this role: whose standard build it is)
 }
 // Champ select in the helper's window (2.3): your team's win chance as the draft stands, and the top 5 picks with
 // your team's chance with each (the same numbers as the board's cards and its "With X" line). On your team's pick
@@ -2635,7 +2674,7 @@ function helperDraft() {
     } else if (nxt && RES.role_picks?.picks?.length) {
       picks = RES.role_picks.picks.slice(0, 5).map((r) => ({ name: r.champ, key: BY_NAME[r.champ]?.id || "", role: RES.role_picks.role || "", p: null, d: null, hover: r.champ === hv }));
     }
-    draft = { v: VER, side, role: S.myRole || "", turn, now: typeof now === "number" ? r3(ours(now)) : null, picks };
+    draft = { v: VER, side, role: S.myRole || "", turn, now: typeof now === "number" ? r3(ours(now)) : null, picks, mine: helperMine() };
   }
   const text = JSON.stringify(draft);
   if (text === JSON.stringify(HI.draft)) return;
@@ -2721,7 +2760,7 @@ function myBuildHTML(d) {
   const lane = d.vs ? (d.lane ? ` · <b>${esc(d.lane.record)}</b> in pro games vs ${esc(d.vs)}` : ` · no pro games vs ${esc(d.vs)} yet`) : " · your lane opponent isn't picked yet";
   let h = `<div class="mb-title">${img(champImg(d.champ), d.champ)}<div>
       <div class="mb-name">${esc(d.champ)} <span>${ROLE_NAME[d.role] || ""}${d.vs ? ` vs ${esc(d.vs)}` : ""}</span></div>
-      <div class="muted">${bd.n} pro games${lane}</div></div></div>`;
+      <div class="muted">${bd.standard ? "Standard build" : `${bd.n} pro games`}${lane}</div></div></div>${stdNote(bd)}`;
   const en = d.enemy;
   if (en) {
     const bits = [`${pct(1 - en.ap)} physical / ${pct(en.ap)} magic damage`];

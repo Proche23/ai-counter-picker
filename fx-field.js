@@ -11,7 +11,7 @@
    swirl of petals, rising embers or bubbles; the Void's motes are pulled in instead).
    Messages (theme.js): init {canvas, W, H, dpr} · size {W, H, dpr} · theme {id, cols: {name: "r,g,b"}} ·
    state {field, full} (field: on, the page in view, no game running; full: Full effects, else it holds still) ·
-   ptr {x, y, vx, vy} · ptrOff · burst {x, y, o} · cast {x, y, k} */
+   ptr {x, y, vx, vy} · ptrOff · burst {x, y, o} · cast {x, y, k} · sig {x, y} (the region's signature moment) */
 (function (G) {
   const PRESETS = {
     hextech:     { kind: "glow", n: 46, size: [0.9, 2.4], vx: [-4, 4], vy: [-15, -6], sway: 9, tw: 1, cols: ["energy", "accent", "energy-hi"] },
@@ -139,7 +139,298 @@
       }
       ctx.restore();
     }
+    // ---------------------------------------------------------------- the region's signature moment
+    // Now and then (every 16-30 s, Full effects only), when a pick locks in, and on a double-click on empty space,
+    // the region does its own thing for a few seconds: a pulse through Hextech's honeycomb, a light sweep over
+    // Piltover's glass, a chemtech surge from Zaun's depths, a Noxian blade slash, Demacia's rays of light,
+    // the Freljord's aurora, a spirit gust through Ionia's petals, Shurima's sun disc, a meteor shower over
+    // Targon, the Black Mist rolling in, Bilgewater's waves, a Bandle portal popping open, Ixtal's elements
+    // circling, a rift tearing open in the Void. Each is drawn for its few seconds only, then nothing is.
+    let themeId = "hextech", sig = null, sigWait = rnd(9, 16);
+    const soft = new Map();   // "r,g,b" -> a soft round light (the big glows)
+    const softOf = (rgb) => { if (!soft.has(rgb)) soft.set(rgb, sprite(rgb, false)); return soft.get(rgb); };
+    const hard = new Map();   // (the small bright ones)
+    const hardOf = (rgb) => { if (!hard.has(rgb)) hard.set(rgb, sprite(rgb, true)); return hard.get(rgb); };
+    const C = (k) => cols[k] || rgbs[0] || "240,230,210";
+    const env = (k, a = 0.18, b = 0.3) => (k < a ? k / a : k > 1 - b ? Math.max(0, (1 - k) / b) : 1);   // in, hold, out
+    const ease = (k) => k * k * (3 - 2 * k);
+    let strip = null, stripFor = "";   // (the aurora's vertical band of colour, drawn once per theme)
+    function auroraStrip() {
+      const key = C("energy") + C("accent");
+      if (strip && stripFor === key) return strip;
+      const c = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(4, 128) : Object.assign(document.createElement("canvas"), { width: 4, height: 128 });
+      const g = c.getContext("2d"), gr = g.createLinearGradient(0, 0, 0, 128);
+      gr.addColorStop(0, `rgba(${C("accent")},0)`);
+      gr.addColorStop(0.35, `rgba(${C("accent")},.55)`);
+      gr.addColorStop(0.7, `rgba(${C("energy")},.9)`);
+      gr.addColorStop(1, `rgba(${C("energy")},0)`);
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 4, 128);
+      strip = c; stripFor = key;
+      return strip;
+    }
+    function hexPath(x, y, r) {
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 3;
+        if (i) ctx.lineTo(x + r * Math.cos(a), y + r * Math.sin(a)); else ctx.moveTo(x + r * Math.cos(a), y + r * Math.sin(a));
+      }
+      ctx.closePath();
+    }
+    function throwBits(x, y, n, rgbList, up = 1) {   // light thrown from a point (falls back down): the moments' sparks
+      for (let i = 0; i < n; i++) {
+        const ang = rnd(0, 6.283), v = rnd(60, 260);
+        const rgb = rgbList[i % rgbList.length];
+        bursts.push({ x, y, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v - rnd(40, 140) * up, s: rnd(0.7, 1.8), life: 0, max: rnd(0.6, 1.2), sp: hardOf(rgb) });
+      }
+    }
+    const SIGS = {
+      hextech: { max: 1.9, make: (x, y) => ({ x, y }), draw(s, k) {   // a pulse through the honeycomb
+        const sz = 30, hw = sz * Math.sqrt(3), vh = sz * 1.5, band = 80;
+        const R = 30 + ease(k) * Math.hypot(W, H) * 0.6, fade = 1 - k;
+        ctx.strokeStyle = `rgb(${C("energy")})`;
+        ctx.lineWidth = 1.2;
+        const r0 = Math.max(-1, Math.floor((s.y - R - band) / vh)), r1 = Math.min(Math.ceil(H / vh) + 1, Math.ceil((s.y + R + band) / vh));
+        const c0 = Math.max(-1, Math.floor((s.x - R - band) / hw)), c1 = Math.min(Math.ceil(W / hw) + 1, Math.ceil((s.x + R + band) / hw));
+        for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+          const cx = c * hw + (r & 1 ? hw / 2 : 0), cy = r * vh, off = Math.abs(Math.hypot(cx - s.x, cy - s.y) - R);
+          if (off > band) continue;
+          ctx.globalAlpha = (1 - off / band) * 0.8 * fade;
+          hexPath(cx, cy, sz * 0.9);
+          ctx.stroke();
+        }
+      } },
+      piltover: { max: 1.7, make: () => ({}), draw(s, k) {   // a light sweep over glass and brass
+        const span = W + H * 0.6, p = -0.25 * span + ease(k) * 1.5 * span, w = 120;
+        ctx.save();
+        ctx.transform(1, 0, -0.55, 1, 0, 0);
+        for (const [dx, ww, a, col] of [[0, w, 0.22, "accent-hi"], [-w * 0.9, w * 0.3, 0.16, "energy"]]) {
+          const g = ctx.createLinearGradient(p + dx - ww, 0, p + dx + ww, 0);
+          g.addColorStop(0, `rgba(${C(col)},0)`);
+          g.addColorStop(0.5, `rgba(${C(col)},${a})`);
+          g.addColorStop(1, `rgba(${C(col)},0)`);
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = g;
+          ctx.fillRect(p + dx - ww, 0, ww * 2, H);
+        }
+        ctx.restore();
+      } },
+      zaun: { max: 4.2, make: () => ({ b: Array.from({ length: 8 }, () => ({ x: rnd(0, W), y: H + rnd(20, 120), r: rnd(110, 230), vy: rnd(-95, -45), vx: rnd(-12, 12), c: Math.random() < 0.6 ? "accent" : "energy" })) }),
+        draw(s, k, t) {   // a chemtech surge from below
+          const a = env(k, 0.25, 0.45) * 0.26;
+          for (const b of s.b) {
+            ctx.globalAlpha = a;
+            ctx.drawImage(softOf(C(b.c)), b.x + b.vx * t - b.r, b.y + b.vy * t - b.r, b.r * 2, b.r * 2);
+          }
+          if (!s.popped && k > 0.45) {
+            s.popped = true;
+            for (const b of s.b.slice(0, 4)) throwBits(b.x + b.vx * t, Math.min(H - 20, b.y + b.vy * t), 7, [C("accent"), C("energy")], 0.6);
+          }
+        } },
+      noxus: { max: 1.6, make: (x, y) => {
+          const ax = rnd(-0.1, 0.25) * W, ay = rnd(0.15, 0.6) * H, bx = ax + rnd(0.6, 0.85) * W, by = ay + rnd(-0.25, 0.25) * H;
+          return { ax, ay, bx, by, cx: (ax + bx) / 2 + rnd(-60, 60), cy: (ay + by) / 2 - rnd(80, 160) };
+        }, draw(s, k) {   // a blade slash, then embers off its edge
+          const e = Math.min(1, k * 5), fade = k < 0.2 ? 1 : Math.max(0, 1 - (k - 0.2) / 0.8);
+          const pt = (t) => [(1 - t) * (1 - t) * s.ax + 2 * (1 - t) * t * s.cx + t * t * s.bx, (1 - t) * (1 - t) * s.ay + 2 * (1 - t) * t * s.cy + t * t * s.by];
+          const N = 28;
+          for (const [lw, a, col] of [[12, 0.12, "accent"], [5, 0.42, "energy"], [1.6, 0.95, "accent-hi"]]) {
+            ctx.strokeStyle = `rgb(${C(col)})`;
+            for (let i = 0; i < N; i++) {   // (tapered: thin at both ends)
+              const t0 = (i / N) * e, t1 = ((i + 1) / N) * e, [x0, y0] = pt(t0), [x1, y1] = pt(t1);
+              ctx.globalAlpha = a * fade;
+              ctx.lineWidth = lw * Math.sin(Math.PI * (i + 0.5) / N);
+              ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+            }
+          }
+          if (!s.sparked && e >= 1) {
+            s.sparked = true;
+            for (let i = 0; i < 9; i++) { const [x, y] = pt(rnd(0.1, 0.95)); throwBits(x, y, 4, [C("energy"), C("accent")], -0.4); }
+          }
+        } },
+      demacia: { max: 4.6, make: () => ({ r: Array.from({ length: 5 }, (_, i) => ({ x: (0.12 + i * 0.19 + rnd(-0.05, 0.05)) * W, w: rnd(40, 100), tilt: rnd(-0.22, 0.12), ph: rnd(0, 6.283) })) }),
+        draw(s, k, t) {   // rays of light from above
+          const a0 = env(k, 0.3, 0.4);
+          for (const r of s.r) {
+            const sway = Math.sin(t * 0.7 + r.ph) * 18, bx = r.x + r.tilt * H + sway;
+            const g = ctx.createLinearGradient(0, 0, 0, H * 0.95);
+            g.addColorStop(0, `rgba(${C("accent-hi")},${0.16 * a0})`);
+            g.addColorStop(0.6, `rgba(${C("accent")},${0.05 * a0})`);
+            g.addColorStop(1, `rgba(${C("accent")},0)`);
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.moveTo(r.x - r.w * 0.22, -10); ctx.lineTo(r.x + r.w * 0.22, -10);
+            ctx.lineTo(bx + r.w, H * 0.95); ctx.lineTo(bx - r.w, H * 0.95);
+            ctx.closePath(); ctx.fill();
+          }
+        } },
+      freljord: { max: 6.5, make: () => ({ ph: rnd(0, 6.283) }), draw(s, k, t) {   // the aurora
+        const N = 90, sw = (W / N) * 1.9, img = auroraStrip(), a0 = env(k, 0.25, 0.35) * 0.5;
+        for (let i = 0; i < N; i++) {
+          const x = (i / N) * W, u = i / N;
+          const yc = Math.min(H * 0.17, 190) + Math.sin(u * 7 + t * 0.7 + s.ph) * H * 0.05 + Math.sin(u * 2.3 - t * 0.3) * H * 0.04;
+          const h = H * (0.13 + 0.05 * Math.sin(u * 9 + t * 1.1));
+          ctx.globalAlpha = a0 * (0.55 + 0.45 * Math.sin(u * 13 + t * 1.6 + s.ph));
+          ctx.drawImage(img, 1, 0, 2, 128, x, yc - h / 2, sw, h);   // (its middle: no fading edges, no seams)
+        }
+      } },
+      ionia: { max: 2.4, push: 260, make: () => ({ l: Array.from({ length: 10 }, () => ({ y: rnd(0.08, 0.92) * H, len: rnd(160, 320), d: rnd(0, 0.35), amp: rnd(6, 16), f: rnd(0.008, 0.016) })) }),
+        draw(s, k) {   // a spirit gust: wind through the petals (they're blown along too)
+          ctx.strokeStyle = `rgb(${C("accent-hi")})`;
+          ctx.lineWidth = 1.2;
+          for (const l of s.l) {
+            const u = Math.min(1, Math.max(0, (k - l.d) / 0.6));
+            if (u <= 0 || u >= 1) continue;
+            const x1 = -l.len + ease(u) * (W + 2 * l.len);
+            ctx.globalAlpha = 0.35 * Math.sin(Math.PI * u);
+            ctx.beginPath();
+            for (let j = 0; j <= 10; j++) {
+              const x = x1 - l.len + (j / 10) * l.len, y = l.y + Math.sin(x * l.f) * l.amp - j * 1.5;
+              if (j) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+            }
+            ctx.stroke();
+          }
+        } },
+      shurima: { max: 5, push: 120, make: () => ({ x: rnd(0.25, 0.75) * W, y: rnd(0.12, 0.24) * H }), draw(s, k, t) {   // the sun disc rises
+        const a0 = env(k, 0.3, 0.4), rise = (1 - ease(Math.min(1, k * 2))) * 40, y = s.y + rise;
+        ctx.globalAlpha = 0.3 * a0;
+        ctx.drawImage(softOf(C("accent")), s.x - 190, y - 190, 380, 380);
+        ctx.strokeStyle = `rgb(${C("accent-hi")})`;
+        ctx.globalAlpha = 0.5 * a0;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(s.x, y, 34, 0, 6.283); ctx.stroke();
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * 6.283 + t * 0.25, r1 = 46, r2 = 84 + 18 * Math.sin(t * 2 + i * 1.7);
+          ctx.globalAlpha = (i % 2 ? 0.18 : 0.32) * a0;
+          ctx.beginPath(); ctx.moveTo(s.x + Math.cos(a) * r1, y + Math.sin(a) * r1); ctx.lineTo(s.x + Math.cos(a) * r2, y + Math.sin(a) * r2); ctx.stroke();
+        }
+      } },
+      targon: { max: 3.2, make: () => ({ m: Array.from({ length: 8 }, (_, i) => ({ d: i * 0.28 + rnd(0, 0.2), x: rnd(-0.05, 0.65) * W, y: rnd(0, 0.35) * H, vx: rnd(520, 700), vy: rnd(170, 260) })) }),
+        draw(s, k, t) {   // a meteor shower
+          ctx.lineWidth = 1.8;
+          for (const m of s.m) {
+            const u = (t - m.d) / 0.75;
+            if (u <= 0 || u >= 1) continue;
+            const x = m.x + m.vx * (t - m.d), y = m.y + m.vy * (t - m.d), tx = x - m.vx * 0.28, ty = y - m.vy * 0.28;
+            const g = ctx.createLinearGradient(x, y, tx, ty);
+            g.addColorStop(0, `rgba(${C("white")},${0.95 * (1 - u)})`);
+            g.addColorStop(0.3, `rgba(${C("accent-hi")},${0.5 * (1 - u)})`);
+            g.addColorStop(1, `rgba(${C("accent")},0)`);
+            ctx.globalAlpha = 1;
+            ctx.strokeStyle = g;
+            ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx, ty); ctx.stroke();
+          }
+        } },
+      shadowisles: { max: 5.5, make: () => ({ b: Array.from({ length: 11 }, (_, i) => ({ x: (i / 10) * W + rnd(-60, 60), y: H + rnd(40, 140), r: rnd(140, 260), vy: rnd(-70, -35), vx: rnd(18, 40), c: i % 3 ? "accent" : "energy" })) }),
+        draw(s, k, t) {   // the Black Mist rolls in from the shore
+          const a = env(k, 0.3, 0.45) * 0.2;
+          for (const b of s.b) {
+            ctx.globalAlpha = a;
+            ctx.drawImage(softOf(C(b.c)), b.x + b.vx * t - b.r, b.y + b.vy * t - b.r, b.r * 2, b.r * 2);
+          }
+        } },
+      bilgewater: { max: 4.8, make: () => ({ ph: rnd(0, 6.283) }), draw(s, k, t) {   // waves along the bottom
+        const a0 = env(k, 0.3, 0.4);
+        for (let L = 0; L < 3; L++) {
+          const base = H - a0 * H * (0.035 + L * 0.03), A = 10 + L * 5, f = 0.006 + L * 0.002, sp = 1.1 - L * 0.25;
+          ctx.beginPath();
+          ctx.moveTo(0, H);
+          for (let x = 0; x <= W + 24; x += 24) ctx.lineTo(x, base + Math.sin(x * f + t * sp * 2 + s.ph + L) * A);
+          ctx.lineTo(W, H);
+          ctx.closePath();
+          ctx.globalAlpha = 0.09 + 0.04 * (2 - L);
+          ctx.fillStyle = `rgb(${C(L === 1 ? "accent" : "energy")})`;
+          ctx.fill();
+          ctx.globalAlpha = 0.3 * a0;
+          ctx.strokeStyle = `rgb(${C("energy-hi")})`;
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        }
+      } },
+      bandle: { max: 1.9, make: (x, y) => ({ x, y }), draw(s, k, t) {   // a yordle portal pops open
+        const r = 64 * Math.sin(Math.PI * Math.min(1, k * 1.1));
+        for (let i = 0; i < 30; i++) {
+          const a = (i / 30) * 6.283 + t * 5 * (i % 2 ? 1 : -1), rr = r * (0.45 + 0.55 * ((i % 3) / 2));
+          ctx.globalAlpha = 0.85 * (1 - k * 0.6);
+          const sp = sprites[i % sprites.length], q = 6;
+          ctx.drawImage(sp, s.x + Math.cos(a) * rr - q, s.y + Math.sin(a) * rr * 0.8 - q, q * 2, q * 2);
+        }
+        if (!s.popped && k > 0.5) { s.popped = true; throwBits(s.x, s.y, 34, rgbs, 1); }
+      } },
+      ixtal: { max: 2.8, make: (x, y) => ({ x, y }), draw(s, k, t) {   // the elements circle, then burst into leaves
+        const R = 54 * (1 - 0.35 * k), keys = ["accent", "energy", "accent-hi"];
+        for (let i = 0; i < 3; i++) {
+          for (let j = 5; j >= 0; j--) {   // (each with its trail)
+            const a = t * 3.2 - j * 0.12 + (i * 6.283) / 3, q = 16 - j * 2;
+            ctx.globalAlpha = (j ? 0.22 : 0.9) * env(k, 0.15, 0.2);
+            ctx.drawImage(hardOf(C(keys[i])), s.x + Math.cos(a) * R - q, s.y + Math.sin(a) * R - q, q * 2, q * 2);
+          }
+        }
+        if (!s.cast && k > 0.85) { s.cast = true; cast(s.x, s.y, 0.8); }
+      } },
+      void: { max: 2.4, make: (x, y) => {
+          const L = rnd(170, 300), a = rnd(-0.7, 0.7), pts = [];
+          for (let i = 0; i <= 14; i++) { const u = i / 14 - 0.5; pts.push([u * L, (i % 2 ? 1 : -1) * rnd(3, 11) * Math.sin(Math.PI * (i / 14))]); }
+          return { x, y, a, pts };
+        }, draw(s, k) {   // a rift tears open, then closes
+          const open = Math.sin(Math.PI * k), n = s.pts.length - 1;
+          ctx.save();
+          ctx.translate(s.x, s.y);
+          ctx.rotate(s.a);
+          const edge = (sgn) => s.pts.map(([x, y], i) => [x, y + sgn * open * 20 * Math.sin(Math.PI * (i / n))]);
+          const up = edge(-1), dn = edge(1).reverse();
+          ctx.beginPath();
+          [...up, ...dn].forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+          ctx.closePath();
+          ctx.globalCompositeOperation = "source-over";
+          ctx.globalAlpha = 0.7 * open;
+          ctx.fillStyle = "rgb(4,0,10)";
+          ctx.fill();
+          ctx.globalCompositeOperation = "lighter";
+          for (const [lw, a, col] of [[7, 0.22, "energy"], [1.4, 0.9, "accent-hi"]]) {
+            ctx.globalAlpha = a * open;
+            ctx.lineWidth = lw;
+            ctx.strokeStyle = `rgb(${C(col)})`;
+            ctx.stroke();
+          }
+          ctx.restore();
+          if (!s.cast && k > 0.55) { s.cast = true; cast(s.x, s.y, 0.7); }
+        } },
+    };
+    function fireSig(x, y) {   // the region's moment, at (x, y) for the ones that happen at a point
+      const S = SIGS[themeId];
+      if (!S || !st.field || !st.full) return;
+      x = x ?? rnd(0.2, 0.8) * W;
+      y = y ?? rnd(0.25, 0.65) * H;
+      sig = { S, s: S.make(x, y), life: 0 };
+      sigWait = rnd(16, 30);
+      if (!raf) go();
+    }
+    function stepSig(dt) {
+      if (!sig) {
+        sigWait -= dt;
+        if (sigWait <= 0) fireSig();
+        return;
+      }
+      sig.life += dt;
+      if (sig.life >= sig.S.max) { sig = null; return; }
+      if (sig.S.push) {   // (a gust: the region's own particles blown along with it)
+        const g = sig.S.push * dt * Math.sin(Math.PI * (sig.life / sig.S.max));
+        for (const p of parts) p.ox += g;
+      }
+    }
+    function drawSig() {
+      if (!sig) return;
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = 1;
+      sig.S.draw(sig.s, Math.min(1, sig.life / sig.S.max), sig.life);
+      ctx.globalCompositeOperation = "source-over";
+      ctx.globalAlpha = 1;
+    }
     function step(dt) {
+      stepSig(dt);
       const P = preset, cx = W * 0.5, cy = H * 0.42;
       const R = 150, push = 560 * (PUSH[P.kind] ?? 1), back = Math.min(1, dt * 1.4), still = Math.max(0, 1 - dt * 5);
       ptr.vx *= still; ptr.vy *= still;   // (a pointer that stops stops stirring; it still parts the field)
@@ -195,6 +486,7 @@
         drawOne(p, p.a * tw);
       }
       if (preset.kind === "star" && ptr.on && st.full) constellations();
+      drawSig();
       for (const p of casts) drawOne(p, p.a * Math.min(1, 2 * (1 - p.life / p.max)));
       if (rings.length) {   // a cast's ring: out from the point (in, for the Void)
         ctx.globalCompositeOperation = "lighter";
@@ -264,7 +556,7 @@
       const field = st.field && st.full;
       if (field) step(dt);
       else {
-        casts = []; rings = [];   // (a cast ends with the field: hidden, in game, switched off or calm)
+        casts = []; rings = []; sig = null;   // (a cast ends with the field: hidden, in game, switched off or calm)
         if (!bursts.length) { ctx.clearRect(0, 0, W, H); return; }
       }
       for (const b of bursts) { b.life += dt; b.vy += 120 * dt; b.vx *= 1 - dt * 1.4; b.x += b.vx * dt; b.y += b.vy * dt; }
@@ -331,6 +623,8 @@
         }
         case "theme":
           preset = PRESETS[m.id] || PRESETS.hextech;
+          themeId = PRESETS[m.id] ? m.id : "hextech";
+          sig = null; sigWait = rnd(6, 12);   // (a new region shows its moment soon)
           cols = m.cols || {};
           colours();
           casts = []; rings = [];
@@ -342,6 +636,7 @@
         case "ptrOff": ptr.on = false; ptr.vx = ptr.vy = 0; break;
         case "burst": burst(m.x, m.y, m.o); break;
         case "cast": cast(m.x, m.y, m.k); break;
+        case "sig": fireSig(m.x, m.y); break;
         case "stats": {   // (checking) how smoothly it has drawn since the last time it was asked
           const out = { ...stats, where: typeof document === "undefined" ? "worker" : "page", running: !!raf, parts: parts.length };
           stats.frames = stats.slow = stats.worst = 0;

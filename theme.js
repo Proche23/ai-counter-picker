@@ -691,6 +691,11 @@
         const t = e.target;
         if (e.button === 0 && (t === document.body || t === root || t.matches?.("main"))) cast(e.clientX, e.clientY);
       }, { passive: true });
+      // a double-click there: the region's signature moment
+      document.addEventListener("dblclick", (e) => {
+        const t = e.target;
+        if (t === document.body || t === root || t.matches?.("main")) sig(e.clientX, e.clientY);
+      });
     }
     function restart() {
       if (!cv) return;
@@ -714,11 +719,17 @@
       if (!cv || !fieldOn() || fxMode() !== "full") return;
       post({ t: "cast", x, y, k });
     }
+    let sigAt = 0;
+    function sig(x, y) {   // the region's signature moment (a lock-in, a double-click on empty space); one every 1.5 s at most
+      if (!cv || !fieldOn() || fxMode() !== "full" || performance.now() - sigAt < 1500) return;
+      sigAt = performance.now();
+      post({ t: "sig", x, y });
+    }
     function stats() {   // (checking) how smoothly the field has drawn since last asked: {frames, slow, worst, where}
       if (worker) return new Promise((res) => { worker.addEventListener("message", (e) => res(e.data), { once: true }); worker.postMessage({ t: "stats" }); });
       return Promise.resolve(send ? send({ t: "stats" }) : null);
     }
-    return { theme, restart, start, burst, cast, stats };
+    return { theme, restart, start, burst, cast, sig, stats };
   })();
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ambient.start); else ambient.start();
   root.classList.toggle("fx-calm", fxMode() === "calm");
@@ -816,5 +827,5 @@
   window.ACPTheme = { THEMES, apply, fromServer, openPicker, current: () => current, crest, nextArt, spark };
   // effects for the pages: is everything allowed to move, light thrown from a point, your game running
   window.ACPFx = { full: () => fxMode() === "full", mode: () => fxPref, set: setFx, particles: setParticles,
-    burst: (x, y, o) => ambient.burst(x, y, o), cast: (x, y, k) => ambient.cast(x, y, k), fieldStats: () => ambient.stats(), setInGame };
+    burst: (x, y, o) => ambient.burst(x, y, o), cast: (x, y, k) => ambient.cast(x, y, k), sig: (x, y) => ambient.sig(x, y), fieldStats: () => ambient.stats(), setInGame };
 })();

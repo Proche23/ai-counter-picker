@@ -1168,6 +1168,7 @@
     timer = setInterval(tick, 100);
     tick();
     chan?.postMessage({ t: "play", tab });
+    report();
     hint();
     paint();
   }
@@ -1190,18 +1191,51 @@
     writeLS(KEY, on ? "on" : "off");
     if (on) ours = true;
     update();
+    report();
   }
-  function setVolume(v) {
-    vol = Math.max(0, Math.min(1, v));
-    writeLS(VOL_KEY, String(Math.round(vol * 100) / 100));
-    syncVol();
-    if (yt.ready) yt.player.setVolume(ytVol());
+  function applyVol() {   // the volume as it is now, on what's playing (the orchestra or Riot's player)
+    if (yt.ready) { try { yt.player.setVolume(ytVol()); } catch (e) { /* */ } }
     if (ctx && playing && src === "orchestra") {
       const g = master.gain, now = ctx.currentTime;
       g.cancelScheduledValues(now);
       g.setValueAtTime(g.value, now);
       g.linearRampToValueAtTime(gainFor(vol), now + 0.08);
     }
+  }
+  function setVolume(v) {
+    vol = Math.max(0, Math.min(1, v));
+    writeLS(VOL_KEY, String(Math.round(vol * 100) / 100));
+    syncVol();
+    applyVol();
+    report();
+  }
+  // (League helper 2.4) One music for the website wherever it's open: the published site, the copy the helper
+  // serves (127.0.0.1) and a local one each keep their own settings, so turning the music off or down on one
+  // left another playing. Now each tells the helper what changed here (web-shim.js sends the "acp-music-out"
+  // event) and follows what it says (remote(): from another page, or the helper window's own slider), and only
+  // the page that played last plays.
+  let seenV = -1, applying = false;
+  function report() {
+    if (applying) return;
+    const play = playing || (src === "riot" && yt.playing) ? tab : "";
+    document.dispatchEvent(new CustomEvent("acp-music-out", { detail: { on, vol: Math.round(vol * 100) / 100, tab, play } }));
+  }
+  function remote(m) {
+    if (!m || typeof m !== "object") {   // (the helper hasn't heard about the music yet: this page tells it)
+      if (seenV !== 0) { seenV = 0; report(); }
+      return;
+    }
+    if (typeof m.v !== "number" || m.v === seenV) return;
+    seenV = m.v;
+    if (m.tab === tab) return;   // (what this page said itself)
+    applying = true;
+    try {
+      if (typeof m.vol === "number" && Math.abs(m.vol - vol) > 0.004) setVolume(m.vol);
+      if (m.play) ours = m.play === tab;   // (another page plays it: this one rests)
+      if (typeof m.on === "boolean" && m.on !== on) { on = m.on; writeLS(KEY, on ? "on" : "off"); }
+      update();
+      paint();
+    } finally { applying = false; }
   }
   function setSource(s) {   // the orchestra or Riot's music: the one stops, the other starts
     if (s === src) return paint();
@@ -1263,6 +1297,7 @@
     card.hidden = false;
     riotTitle();
     chan?.postMessage({ t: "play", tab });
+    report();
     try { await ytApi(); } catch (e) { return riotFail(); }
     if (src !== "riot" || !allowed()) return riotPause();
     const id = themeId(), vid = riotOf(id)[riotIdx(id)][0];
@@ -1301,7 +1336,7 @@
     paint();
   }
   function riotPause() {
-    if (yt.ready && yt.playing) { yt.pausing = true; yt.player.pauseVideo(); }
+    if (yt.ready) { try { if (yt.playing || [1, 3].includes(yt.player.getPlayerState?.())) { yt.pausing = true; yt.player.pauseVideo(); } } catch (e) { /* */ } }
     yt.playing = false;
     riotHide();
   }
@@ -1557,7 +1592,7 @@
   });
   window.addEventListener("storage", (e) => {
     if (e.key === KEY) { on = e.newValue !== "off"; if (!on) pause(); paint(); }
-    if (e.key === VOL_KEY) { const v = parseFloat(e.newValue); if (Number.isFinite(v)) { vol = v; syncVol(); paintPanel(); } }
+    if (e.key === VOL_KEY) { const v = parseFloat(e.newValue); if (Number.isFinite(v)) { vol = Math.max(0, Math.min(1, v)); syncVol(); applyVol(); paintPanel(); } }
   });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", addButtons); else addButtons();
 
@@ -1600,7 +1635,7 @@
     const missing = need.filter(([f, m]) => !(BANK.get(f)?.get(m) instanceof AudioBuffer)).map(([f, m]) => `${f}/${m}`);
     return { id, song: song.n, need: need.length, have: need.length - missing.length, missing };
   }
-  window.ACPMusic = { on: () => on, playing: () => playing, set: setOn, volume: () => vol, setVolume, next: () => nextSong(false),
+  window.ACPMusic = { on: () => on, playing: () => playing, set: setOn, volume: () => vol, setVolume, remote, tab: () => tab, next: () => nextSong(false),
     song: () => songsOf(themeId())[songIdx(themeId())].n, render, coverage, SONGS, INST, RANGE, loadSong, songNotes, failures: () => failures, misses: () => misses,
     open: () => openPanel(document.querySelector("[data-music-btn]")) };
 })();
