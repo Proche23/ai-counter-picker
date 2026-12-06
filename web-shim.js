@@ -6,7 +6,7 @@
    browser. Following the League client, the tracker window and Riot look-ups need the PC. */
 (() => {
   const realFetch = window.fetch.bind(window);
-  const V = "b7db409fbe";   // (build_web.py: this build's stamp, so a browser never mixes files from two builds)
+  const V = "614af0fa32";   // (build_web.py: this build's stamp, so a browser never mixes files from two builds)
   const BASE = new URL(".", document.currentScript?.src || location.href);   // where the site's files are
   const file = (p) => `${new URL(p, BASE).href}?v=${V}`;
   const STATIC = { "/api/meta": "data/meta.json", "/api/lab": "data/lab.json", "/api/lab_games": "data/lab_games.json" };
@@ -568,5 +568,7 @@
     }
     return engine(method, path, url.search.slice(1), typeof init.body === "string" ? init.body : "");
   };
-  boot();   // start warming up at once, while the page draws
+  // start warming up at once, while the page draws; the Lab, Casual and Players pages never ask the engine
+  // anything, so there it only starts if a page does (it's a big download and a few seconds of work)
+  if (!/\/(lab|casual|players)\.html$/.test(location.pathname)) boot();
 })();

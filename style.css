@@ -1111,8 +1111,9 @@ button.linkish:hover { color: var(--gold-hi); text-shadow: none; }
 /* ------------------------------------------------------- calm effects
    html.fx-calm (theme.js): Windows' "Animation effects" are off (prefers-reduced-motion) and Full wasn't
    chosen in the theme picker, or Calm was. Nothing moves across the page: animations end at once, and the
-   few changes worth showing fade in place. */
-html.fx-calm *, html.fx-calm *::before, html.fx-calm *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0ms !important; transition-duration: .01ms !important; }
+   few changes worth showing fade in place. Transitions are 0s, not a hair above it: any length at all made every
+   change (a margin, a height) land a frame late, so the board settled in two steps (since 2026-12-06). */
+html.fx-calm *, html.fx-calm *::before, html.fx-calm *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0ms !important; transition-duration: 0s !important; }
 /* the champion line was asked to move: keep it, it's slow and stops under the mouse */
 html.fx-calm .pool.moving .pool-track { animation-duration: var(--dur, 10s) !important; animation-iteration-count: infinite !important; }
 /* the champions behind the page take turns with a slow fade (a fade has no movement in it; a cut from one
@@ -2487,3 +2488,15 @@ body.mode-series .solo-switch { display: none !important; }
   .sx-row { grid-template-columns: 44px 84px minmax(0, 1fr); }
   .sx-c { width: 24px; height: 24px; }
 }
+/* ---------------------------------------------------------------- polish (2026-12-06) */
+/* Ban priorities on its own (a ban turn: no win con or build card beside it): it takes the whole row, and its list
+   runs in columns, instead of a third of the row with two empty thirds beside it */
+@media (min-width: 901px) {
+  .analysis:has(> #planCard:empty):has(> #buildCard:empty) > #whyCard { grid-column: 1 / -1; }
+  .analysis:has(> #planCard:empty):has(> #buildCard:empty) > #whyCard ol { columns: 3 280px; column-gap: 36px; margin: 8px 0; }
+  .analysis:has(> #planCard:empty):has(> #buildCard:empty) > #whyCard li { break-inside: avoid; }
+}
+/* the champion list fades out at its bottom edge, so a row cut by the scroll box reads as "more below" rather than
+   clipped (the fade is over extra room at the end, so the last row is clear once scrolled down) */
+#grid { padding-bottom: 26px; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent); }

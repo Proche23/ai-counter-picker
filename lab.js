@@ -740,7 +740,7 @@ async function loadGames() {
     const [games, meta] = await Promise.all([(await fetch("/api/lab_games")).json(), (await fetch("/api/meta")).json()]);
     GAMES = unpackGames(games);
     META = meta;
-  } catch (e) { return; }
+  } catch (e) { $("#gSummary").textContent = "Couldn't load the games."; return; }
   if (!GAMES.length) { $("#gamesCard").style.display = "none"; return; }
   $("#gq").addEventListener("input", () => { shown = 40; renderGames(); });
   $("#gUpsets").addEventListener("change", () => { shown = 40; renderGames(); });
@@ -835,6 +835,12 @@ async function init() {
   const drawAll = () => { if (!$("#labPro").hidden) { drawMonths(lab); drawDraft(lab); drawGame(lab); } };
   drawAll();
   window.addEventListener("resize", drawAll);
-  loadGames();
+  // the game list is a big download (about 1.5 MB): it loads as its card comes near the screen, not with the page
+  const gc = $("#gamesCard");
+  if (gc && "IntersectionObserver" in window) {
+    $("#gSummary").textContent = "Loading the games…";
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); loadGames(); } }, { rootMargin: "1200px 0px" });
+    io.observe(gc);
+  } else loadGames();
 }
 init();
