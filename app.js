@@ -1928,8 +1928,17 @@ function timelineItemsHTML(bd, tl) {
 // no (or too few) timeline games: build order inferred from final inventories
 function inferredItemsHTML(bd) {
   let h = `<h3>Items <span class="h3note">order inferred from final items</span></h3>`;
+  // the real start of champions like it (its own games are older than Riot's timelines, so it has none of its
+  // own: builds.py with_start), or the role's start a standard build took over
+  const st = bd.timeline?.start || bd.start_like?.start;
+  if (st?.length) {
+    const tiles = st[0].items.map(([n, c]) => itemTile(n, c > 1 ? `×${c}` : "")).join("");
+    const alt = st[1] ? `<span class="muted buyalt">or ${esc(comboText(st[1].items))} (${pct(st[1].share)})</span>` : "";
+    const whose = bd.start_like ? `<p class="muted">Start: how pros on ${esc(bd.start_like.like)} start (${bd.start_like.n} games with a timeline); this champion's own games here are older than Riot's timelines.</p>` : "";
+    h += `<div class="buyrow"><span class="buylabel">Start<b>${pct(st[0].share)}</b></span><div class="items small">${tiles}</div>${alt}</div>${whose}`;
+  }
   const start = bd.start?.length ? bd.start.join(" or ") : ({ TOP: "Doran's Blade", JNG: "jungle pet", MID: "Doran's Ring", BOT: "Doran's Blade", SUP: "World Atlas" }[bd.role]);
-  h += `<p><b>Start:</b> ${esc(start)}${bd.start?.length ? "" : ' <span class="muted">(standard start)</span>'}</p>`;
+  if (!st?.length) h += `<p><b>Start:</b> ${esc(start)}${bd.start?.length ? "" : ' <span class="muted">(standard start)</span>'}</p>`;
   const steps = [];
   let placed = false;
   const boots = bd.boots;
@@ -2572,7 +2581,7 @@ function autoScrollBuild(cur) {
 }
 function liveBuy(d, player, players) {
   const owned = new Set(player.items || []);
-  const has = n => owned.has(String(META.items[n]));
+  const has = n => owned.has(String(META.items[n])) || hasBoots(n, d, owned);
   const threats = players.filter(p => p.side !== player.side).map(p => {
     const lane = players.find(a => a.side === player.side && a.role && a.role === p.role);
     const levels = lane ? (p.level || 0) - (lane.level || 0) : 0;
@@ -2591,7 +2600,7 @@ function liveBuy(d, player, players) {
     }
   }
   const alt = d.build?.alt_build;
-  const route = alt && alt.keystone === player.runes?.[0] ? alt.items : d.buy_path || [];
+  const route = withBoots(alt && alt.keystone === player.runes?.[0] ? alt.items : d.buy_path || [], d);
   const next = route.find(n => META.items[n] && !has(n));
   return next ? {item: next, why: "Next unowned item in the sampled build order for this champion and role."} : null;
 }
@@ -2611,14 +2620,24 @@ function helperSend() {
   HI.at = Date.now();
   window.acpClient.show(payload);
 }
+// the other rune page's items (alt_build: 3 finished items) with the build's boots put in, where the main order has them
+// the build's boots are bought once you own any finished boots (the tier-3 upgrade replaces the pair you bought)
+const hasBoots = (n, d, owned) => n === d?.boots_item && (d.boots_ids || []).some((x) => owned.has(x));
+function withBoots(route, d) {
+  const b = d?.boots_item;
+  if (!b || route.includes(b)) return route;
+  const at = Math.min(Math.max((d.buy_path || []).indexOf(b), 0), route.length);
+  return [...route.slice(0, at), b, ...route.slice(at)];
+}
 function helperItems(d, player, buy) {   // the build path's first 6 items with the ones you own, and the next shop target with why
   if (!window.acpClient?.show || !META) return;
   HI.build = null;
   if (d && player?.me) {   // (only your own champion: not a teammate's build you clicked to look at)
     const owned = new Set(player.items || []), id = (n) => String(META.items[n]);
+    const have = (n) => owned.has(id(n)) || hasBoots(n, d, owned);
     const alt = d.build?.alt_build;
-    const route = (alt && alt.keystone === player.runes?.[0] ? alt.items : d.buy_path || []).filter((n) => META.items[n]);
-    HI.build = { v: VER, champ: d.champ, path: route.slice(0, 6).map((n) => ({ id: id(n), name: n, have: owned.has(id(n)) })),
+    const route = withBoots(alt && alt.keystone === player.runes?.[0] ? alt.items : d.buy_path || [], d).filter((n) => META.items[n]);
+    HI.build = { v: VER, champ: d.champ, path: route.slice(0, 6).map((n) => ({ id: id(n), name: n, have: have(n) })),
                  next: buy && META.items[buy.item] ? { id: id(buy.item), name: buy.item, why: buy.why } : null,
                  start: helperStart(d.build, id, owned), spot: helperSpot(d.build) };
   }
@@ -2628,8 +2647,8 @@ function helperItems(d, player, buy) {   // the build path's first 6 items with 
 // your lane opponent's kind of lane when that differs, else the usual start (as the build section shows them), or
 // without timeline games the first start the final inventories point to. [{id, name, n (how many), have}]
 function helperStart(bd, id, owned) {
-  const tl = bd?.order_source === "timeline" ? bd.timeline : null;
-  const usual = tl?.start?.[0]?.items || [];
+  const tl = bd?.timeline || null;   // (a standard build has the role's start here without a purchase order)
+  const usual = tl?.start?.[0]?.items || bd?.start_like?.start?.[0]?.items || [];   // (start_like: no timeline games of its own)
   const vs = tl?.start_now?.items;
   const combo = vs?.length ? vs : usual.length ? usual : bd?.start?.length ? [[bd.start[0], 1]] : [];
   return combo.filter(([n]) => META.items[n]).slice(0, 4).map(([n, c]) => ({ id: id(n), name: n, n: c || 1, have: owned.has(id(n)) }));
