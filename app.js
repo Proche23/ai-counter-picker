@@ -2581,28 +2581,82 @@ function autoScrollBuild(cur) {
 }
 function liveBuy(d, player, players) {
   const owned = new Set(player.items || []);
-  const has = n => owned.has(String(META.items[n])) || hasBoots(n, d, owned);
+  const has = n => haveItem(n, d, owned);
   const threats = players.filter(p => p.side !== player.side).map(p => {
     const lane = players.find(a => a.side === player.side && a.role && a.role === p.role);
     const levels = lane ? (p.level || 0) - (lane.level || 0) : 0;
     return { p, levels, lead: p.k - p.d + Math.max(0, levels) };
   }).filter(t => (t.p.k >= 3 && t.p.k - t.p.d >= 2) || t.levels >= 2)
     .sort((a, b) => b.lead - a.lead || b.p.k - a.p.k);
+  const alt = d.build?.alt_build;
+  const route = withBoots(alt && alt.keystone === player.runes?.[0] ? alt.items : d.buy_path || [], d);
+  const next = route.find(n => META.items[n] && !has(n) && !blockedBy(n, d, owned));
   for (const {p, levels} of threats) {
     const type = d.damage_types?.[p.champ];
     const options = d.defenses?.[type] || [];
     const component = type === "AP" ? "Null-Magic Mantle" : "Cloth Armor";
     if (options.some(n => n !== component && has(n))) continue;
-    const item = options.find(n => !has(n));
+    let item = options.find(n => !has(n) && !blockedBy(n, d, owned));
+    if (item === component && (!next || slotsDone(d, player) >= 4)) {   // (late in the game: a finished item instead)
+      item = lateBuys(d, player, players, 6).find((x) => x.vs === type)?.item;
+    }
     if (item) {
       const stat = type === "AP" ? "magic resistance" : "armor";
       return {item, why: `${p.champ} is ${p.k}/${p.d}/${p.a}${levels >= 2 ? ` and ${levels} levels ahead of their lane opponent` : ""}. This adds ${stat} against their usual ${type === "AP" ? "magic" : "physical"} damage.`};
     }
   }
-  const alt = d.build?.alt_build;
-  const route = withBoots(alt && alt.keystone === player.runes?.[0] ? alt.items : d.buy_path || [], d);
-  const next = route.find(n => META.items[n] && !has(n));
-  return next ? {item: next, why: "Next unowned item in the sampled build order for this champion and role."} : null;
+  if (next) return {item: next, why: "Next unowned item in the sampled build order for this champion and role."};
+  const late = lateBuys(d, player, players, 1)[0];   // (the path is bought: what fills your last slots)
+  return late ? {item: late.item, why: late.why} : null;
+}
+// Late in a game (2026-12-07): once the build path is bought and some of your six slots are still free (or hold
+// components), the items that fill them, best first for this game: the champion's other pro items (my_build's
+// "more": its situational items, the path's alternatives, then what pros on champions like it build), the ones
+// that answer what the enemy team is doing first. Never an item you can't hold with one you own or one already
+// picked (two Lifeline, Spellblade or Last Whisper items: Data Dragon's unique passives). [{item, why}], k at most.
+const haveItem = (n, d, owned) => owned.has(String(META.items[n])) || hasBoots(n, d, owned) || (d?.more?.same?.[n] || []).some((x) => owned.has(x));
+const blockedBy = (n, d, ids) => (d?.more?.excl?.[n] || []).some((x) => ids.has(x));
+function slotsDone(d, player) {   // finished items (legendary or boots) in your inventory
+  const fin = new Set(d?.more?.finished_ids || []);
+  return (player.items || []).filter((x) => fin.has(String(x))).length;
+}
+function lateNeeds(d, player, players) {   // what the enemy team is doing now, by the reasons my_build gives its items
+  const foes = players.filter((p) => p.side !== player.side);
+  let ap = 0, ad = 0;
+  for (const p of foes) {   // (each enemy's damage, counting who's fed)
+    const w = 1 + Math.max(0, (p.k || 0) - (p.d || 0)) / 2, t = d.damage_types?.[p.champ];
+    if (t === "AP") ap += w; else if (t === "AD") ad += w; else { ap += w / 2; ad += w / 2; }
+  }
+  const share = ap + ad ? ap / (ap + ad) : 0.5;
+  const fed = (c) => foes.some((p) => p.champ === c && (p.k || 0) - (p.d || 0) >= 3);
+  const heal = d.enemy?.healers || [], tanks = d.enemy?.tanks || [];
+  const fedOf = (t) => foes.filter((p) => d.damage_types?.[p.champ] === t && (p.k || 0) - (p.d || 0) >= 4).sort((a, b) => (b.k - b.d) - (a.k - a.d))[0];
+  const apf = fedOf("AP"), adf = fedOf("AD");
+  return {
+    "vs AP threats": share >= 0.55 ? `their damage is mostly magic (${Math.round(share * 100)}%)` : apf ? `${apf.champ} (${apf.k}/${apf.d}/${apf.a || 0}, magic damage)` : "",
+    "vs AD threats": share <= 0.35 ? `their damage is mostly physical (${Math.round((1 - share) * 100)}%)` : adf ? `${adf.champ} (${adf.k}/${adf.d}/${adf.a || 0}, physical damage)` : "",
+    "vs healing": heal.length >= 2 || heal.some(fed) ? `their healing (${heal.join(", ")})` : "",
+    "vs tanks": tanks.length >= 2 ? `their tanks (${tanks.join(", ")})` : "",
+  };
+}
+function lateBuys(d, player, players, k = 6) {
+  const m = d?.more;
+  if (!m?.items?.length || slotsDone(d, player) >= 6) return [];
+  const owned = new Set((player.items || []).map(String)), taken = new Set(owned);
+  const needs = lateNeeds(d, player, players || []);
+  const list = m.items.map((x, i) => ({ ...x, i, need: needs[x.note] || (x.vs ? needs[`vs ${x.vs} threats`] : "") || "" })).filter((x) => META.items[x.item] && !haveItem(x.item, d, owned))
+    .sort((a, b) => !!b.need - !!a.need || a.i - b.i);
+  const out = [];
+  for (const x of list) {
+    if (out.length >= Math.min(k, 6 - slotsDone(d, player)) ) break;
+    if (blockedBy(x.item, d, taken)) continue;
+    taken.add(String(META.items[x.item]));
+    const who = x.src === "like" && m.like ? `pros on ${m.like}` : `pros on ${d.champ}`;
+    const how = x.share ? `${who} add it in ${Math.round(x.share * 100)}% of games` : x.src === "alt" ? `${who} also build it`
+      : x.src === "def" ? `it's the usual ${x.vs === "AP" ? "magic resistance" : "armor"} for your kind of champion` : `${who} build it`;
+    out.push({ item: x.item, vs: x.vs || "", why: `Your build path is done: ${how}${x.need ? `, and it answers ${x.need}` : ""}.` });
+  }
+  return out;
 }
 
 // The League helper's small window during your game (the website: the helper's /show): your build (1.8) and your
@@ -2633,11 +2687,26 @@ function helperItems(d, player, buy) {   // the build path's first 6 items with 
   if (!window.acpClient?.show || !META) return;
   HI.build = null;
   if (d && player?.me) {   // (only your own champion: not a teammate's build you clicked to look at)
-    const owned = new Set(player.items || []), id = (n) => String(META.items[n]);
-    const have = (n) => owned.has(id(n)) || hasBoots(n, d, owned);
+    const owned = new Set((player.items || []).map(String)), id = (n) => String(META.items[n]);
+    const have = (n) => haveItem(n, d, owned);
     const alt = d.build?.alt_build;
     const route = withBoots(alt && alt.keystone === player.runes?.[0] ? alt.items : d.buy_path || [], d).filter((n) => META.items[n]);
-    HI.build = { v: VER, champ: d.champ, path: route.slice(0, 6).map((n) => ({ id: id(n), name: n, have: have(n) })),
+    // the six slots: the path (an item you can't hold beside one you bought shows as the one you bought), then the
+    // finished items you bought off the path, then late in the game what fills the rest (lateBuys)
+    const byId = META._byId ||= Object.fromEntries(Object.entries(META.items).map(([n, i]) => [String(i), n]));
+    const fin = new Set(d.more?.finished_ids || []);
+    const mine = [...owned].filter((x) => fin.has(x) && byId[x]);
+    const path = route.slice(0, 6).map((n) => {
+      if (have(n)) return { id: id(n), name: n, have: true };
+      const inst = mine.find((x) => (d.more?.excl?.[n] || []).includes(x));
+      return inst ? { id: inst, name: byId[inst], have: true } : { id: id(n), name: n, have: false };
+    });
+    const shown = new Set(path.map((e) => e.id));
+    for (const x of mine) if (path.length < 6 && !shown.has(x) && !(d.boots_ids || []).includes(x)) { path.push({ id: x, name: byId[x], have: true }); shown.add(x); }
+    if (path.length < 6 && path.every((e) => e.have)) {
+      for (const x of lateBuys(d, player, CL.game?.players || [], 6 - path.length)) if (!shown.has(id(x.item))) path.push({ id: id(x.item), name: x.item, have: false });
+    }
+    HI.build = { v: VER, champ: d.champ, path,
                  next: buy && META.items[buy.item] ? { id: id(buy.item), name: buy.item, why: buy.why } : null,
                  start: helperStart(d.build, id, owned), spot: helperSpot(d.build) };
   }
