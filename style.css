@@ -2500,3 +2500,13 @@ body.mode-series .solo-switch { display: none !important; }
    clipped (the fade is over extra room at the end, so the last row is clear once scrolled down) */
 #grid { padding-bottom: 26px; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent); }
+
+/* the stat shards as the game's rune page lays them out (2026-12-07): picks lit in a gold ring, the rest faded */
+.shards { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--edge); }
+.shard-grid { display: grid; grid-template-columns: repeat(3, 26px); grid-auto-rows: 26px; gap: 6px 10px; flex: none; }
+.shard { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: rgba(0, 0, 0, .35); box-shadow: 0 0 0 1px rgba(255, 255, 255, .08); }
+.tree .shard img { width: 18px; height: 18px; opacity: .5; filter: grayscale(.6); }
+.shard.on { box-shadow: 0 0 0 2px var(--gold-hi), 0 0 8px rgba(var(--accent-rgb), .35); }
+.tree .shard.on img { opacity: 1; filter: none; }
+.shard-names { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-rows: 26px; row-gap: 6px; font-size: 13px; color: var(--white); }
+.shard-names li { display: flex; align-items: center; }

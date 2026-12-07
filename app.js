@@ -1858,7 +1858,7 @@ function runesHTML(bd) {   // the rune page, other keystones, and lane-dependent
         ${pg.primary_runes.map((r) => `<div class="rune">${img(runeImg(r), r)}${esc(r)}</div>`).join("")}</div>
       <div class="tree"><div class="tname">${img(runeImg(pg.secondary), pg.secondary)}${esc(pg.secondary)}</div>
         ${pg.secondary_runes.map((r) => `<div class="rune">${img(runeImg(r), r)}${esc(r)}</div>`).join("")}
-        <div class="muted" style="margin-top:8px">Shards: ${esc((pg.shards || []).join(" · "))}</div></div></div>`;
+        ${shardsHTML(pg.shards)}</div></div>`;
   }
   const ks = (bd.keystones || []).filter(([, v]) => v >= 0.03);
   if (ks.length) h += `<p class="muted">Keystones: ${ks.map(([k, v]) => `${esc(k)} ${pct(v)}`).join(" · ")}</p>`;
@@ -1866,6 +1866,26 @@ function runesHTML(bd) {   // the rune page, other keystones, and lane-dependent
   if (kr.M && kr.R && kr.M[0] !== kr.R[0]) h += `<p class="muted">Lane-dependent: <b>${esc(kr.M[0])}</b> vs melee, <b>${esc(kr.R[0])}</b> vs ranged</p>`;
   if (bd.vs_runes) h += `<p class="muted">vs ${esc(bd.vs_runes.opp)} (${bd.vs_runes.n} games): ${bd.vs_runes.keystones.map(([k, v]) => `${esc(k)} ${pct(v)}`).join(" · ")}</p>`;
   return h;
+}
+// The stat shards as the game's rune page lays them out (2026-12-07, like helper 2.5): three rows of three, the pros'
+// picks lit with a gold ring, the others faded; their names beside. Data Dragon's pictures (careful: Riot's
+// "HealthScaling" picture is the flat Health shard and "HealthPlus" is Health Scaling). An older page's shard that
+// isn't in its row any more (Armor, Magic Resist) takes the row's last place.
+const SHARD_ICON = { "Adaptive Force": "AdaptiveForce", "Attack Speed": "AttackSpeed", "Ability Haste": "CDRScaling", "Move Speed": "MovementSpeed",
+                     "Health Scaling": "HealthPlus", "Health": "HealthScaling", "Tenacity and Slow Resist": "Tenacity", "Armor": "Armor", "Magic Resist": "MagicRes" };
+const SHARD_ROWS = [["Adaptive Force", "Attack Speed", "Ability Haste"], ["Adaptive Force", "Move Speed", "Health Scaling"], ["Health", "Tenacity and Slow Resist", "Health Scaling"]];
+function shardsHTML(picks) {
+  if (!picks?.length) return "";
+  if (picks.length !== 3 || !picks.every((n) => SHARD_ICON[n])) return `<div class="muted" style="margin-top:8px">Shards: ${esc(picks.join(" · "))}</div>`;
+  const rows = SHARD_ROWS.map((row, i) => {
+    const r = row.includes(picks[i]) ? row : [row[0], row[1], picks[i]];
+    return r.map((n) => {
+      const on = n === picks[i];
+      return `<span class="shard${on ? " on" : ""}" title="${esc(n)}${on ? " (the pros' pick)" : ""}"><img src="https://ddragon.leagueoflegends.com/cdn/img/perk-images/StatMods/StatMods${SHARD_ICON[n]}Icon.png" alt="" loading="lazy"></span>`;
+    }).join("");
+  }).join("");
+  return `<div class="shards"><div class="shard-grid" role="img" aria-label="Stat shards: ${esc(picks.join(", "))}">${rows}</div>
+    <ol class="shard-names">${picks.map((n) => `<li>${esc(n)}</li>`).join("")}</ol></div>`;
 }
 function spellsHTML(bd) {
   const spells = (bd.spells || []).filter(([, v], i) => i === 0 || v >= 0.05);
