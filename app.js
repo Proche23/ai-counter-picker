@@ -2617,7 +2617,7 @@ function liveBuy(d, player, players) {
     const component = type === "AP" ? "Null-Magic Mantle" : "Cloth Armor";
     if (options.some(n => n !== component && has(n))) continue;
     let item = options.find(n => !has(n) && !blockedBy(n, d, owned));
-    if (item === component && (!next || slotsDone(d, player) >= 4)) {   // (late in the game: a finished item instead)
+    if (item === component && (!next || freeSlots(d, player) <= 2)) {   // (late in the game: a finished item instead)
       item = lateBuys(d, player, players, 6).find((x) => x.vs === type)?.item;
     }
     if (item) {
@@ -2636,9 +2636,27 @@ function liveBuy(d, player, players) {
 // picked (two Lifeline, Spellblade or Last Whisper items: Data Dragon's unique passives). [{item, why}], k at most.
 const haveItem = (n, d, owned) => owned.has(String(META.items[n])) || hasBoots(n, d, owned) || (d?.more?.same?.[n] || []).some((x) => owned.has(x));
 const blockedBy = (n, d, ids) => (d?.more?.excl?.[n] || []).some((x) => ids.has(x));
-function slotsDone(d, player) {   // finished items (legendary or boots) in your inventory
-  const fin = new Set(d?.more?.finished_ids || []);
-  return (player.items || []).filter((x) => fin.has(String(x))).length;
+// Boots once bought stay bought (2026-12-09): a bot laner's boots leave the six slots for the role-quest slot when
+// its quest is done, and the game may list them there (a slot past the trinket's: role_item) or not at all. So boots
+// seen once in this game count as owned for the rest of it, and a bot laner's boots never take one of the six.
+const BS = { key: "", t: 0, id: null };
+function withSeenBoots(d, player, time) {
+  const key = `${player.champ}|${player.side}`, t = time || 0;
+  if (key !== BS.key || t < BS.t - 30) Object.assign(BS, { key, id: null });   // (another champion, or a new game)
+  BS.t = t;
+  const items = (player.items || []).map(String), boots = new Set(d?.boots_ids || []);
+  const seen = items.find((x) => boots.has(x)) || (boots.has(String(player.role_item)) ? String(player.role_item) : null);
+  if (seen) BS.id = seen;
+  const all = BS.id && !items.includes(BS.id) ? [...items, BS.id] : items;
+  const apart = d?.role === "BOT" || (BS.id && (!items.includes(BS.id) || String(player.role_item) === BS.id));
+  return { ...player, items: all, bootsApart: !!apart };
+}
+function freeSlots(d, player) {   // of your six item slots, the ones without a finished item (legendary, or boots there)
+  const fin = new Set(d?.more?.finished_ids || []), boots = new Set(d?.boots_ids || []);
+  const items = (player.items || []).map(String);
+  const legend = items.filter((x) => fin.has(x) && !boots.has(x)).length;
+  const bag = !player.bootsApart && items.some((x) => boots.has(x)) ? 1 : 0;
+  return Math.max(0, 6 - legend - bag);
 }
 function lateNeeds(d, player, players) {   // what the enemy team is doing now, by the reasons my_build gives its items
   const foes = players.filter((p) => p.side !== player.side);
@@ -2661,14 +2679,14 @@ function lateNeeds(d, player, players) {   // what the enemy team is doing now, 
 }
 function lateBuys(d, player, players, k = 6) {
   const m = d?.more;
-  if (!m?.items?.length || slotsDone(d, player) >= 6) return [];
+  if (!m?.items?.length || freeSlots(d, player) <= 0) return [];
   const owned = new Set((player.items || []).map(String)), taken = new Set(owned);
   const needs = lateNeeds(d, player, players || []);
   const list = m.items.map((x, i) => ({ ...x, i, need: needs[x.note] || (x.vs ? needs[`vs ${x.vs} threats`] : "") || "" })).filter((x) => META.items[x.item] && !haveItem(x.item, d, owned))
     .sort((a, b) => !!b.need - !!a.need || a.i - b.i);
   const out = [];
   for (const x of list) {
-    if (out.length >= Math.min(k, 6 - slotsDone(d, player)) ) break;
+    if (out.length >= Math.min(k, freeSlots(d, player))) break;
     if (blockedBy(x.item, d, taken)) continue;
     taken.add(String(META.items[x.item]));
     const who = x.src === "like" && m.like ? `pros on ${m.like}` : `pros on ${d.champ}`;
@@ -2716,15 +2734,16 @@ function helperItems(d, player, buy) {   // the build path's first 6 items with 
     const byId = META._byId ||= Object.fromEntries(Object.entries(META.items).map(([n, i]) => [String(i), n]));
     const fin = new Set(d.more?.finished_ids || []);
     const mine = [...owned].filter((x) => fin.has(x) && byId[x]);
-    const path = route.slice(0, 6).map((n) => {
+    const cap = player.bootsApart ? 7 : 6;   // (a bot laner's boots in the role-quest slot: six items besides them)
+    const path = route.slice(0, cap).map((n) => {
       if (have(n)) return { id: id(n), name: n, have: true };
       const inst = mine.find((x) => (d.more?.excl?.[n] || []).includes(x));
       return inst ? { id: inst, name: byId[inst], have: true } : { id: id(n), name: n, have: false };
     });
     const shown = new Set(path.map((e) => e.id));
-    for (const x of mine) if (path.length < 6 && !shown.has(x) && !(d.boots_ids || []).includes(x)) { path.push({ id: x, name: byId[x], have: true }); shown.add(x); }
-    if (path.length < 6 && path.every((e) => e.have)) {
-      for (const x of lateBuys(d, player, CL.game?.players || [], 6 - path.length)) if (!shown.has(id(x.item))) path.push({ id: id(x.item), name: x.item, have: false });
+    for (const x of mine) if (path.length < cap && !shown.has(x) && !(d.boots_ids || []).includes(x)) { path.push({ id: x, name: byId[x], have: true }); shown.add(x); }
+    if (path.length < cap && path.every((e) => e.have)) {
+      for (const x of lateBuys(d, player, CL.game?.players || [], cap - path.length)) if (!shown.has(id(x.item))) path.push({ id: id(x.item), name: x.item, have: false });
     }
     HI.build = { v: VER, champ: d.champ, path,
                  next: buy && META.items[buy.item] ? { id: id(buy.item), name: buy.item, why: buy.why } : null,
@@ -2849,10 +2868,12 @@ function updateBuildAdvice() {
   const player = game?.players?.find(p => p.champ === d.champ && p.side === MB.side);
   let html = "";
   if (player) {
-    const buy = liveBuy(d, player, game.players);
+    const me = withSeenBoots(d, player, game.time);   // (boots bought stay bought, also in the role-quest slot)
+    const players = game.players.map((p) => (p === player ? me : p));
+    const buy = liveBuy(d, me, players);
     if (buy) html += `<h3>Next shop target</h3><div class="buyrow">${itemTile(buy.item)}<p>${esc(buy.why)}</p></div>`;
     html += `<h3>Runes equipped</h3><p>${player.runes?.length ? player.runes.map(esc).join(" · ") : "Waiting for rune details from League."}</p>`;
-    helperItems(d, player, buy);
+    helperItems(d, me, buy);
   } else if (!game && d.draft_rune) {
     html = `<h3>Draft keystone</h3><div class="rune key">${img(runeImg(d.draft_rune.name), "")}${esc(d.draft_rune.name)}</div><p>${esc(d.draft_rune.why)}</p>`;
   }
