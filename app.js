@@ -1166,7 +1166,7 @@ function renderTeams(instant = false) {   // instant: draw a just-typed champion
             <button class="mini del" data-act="del" data-side="${side}" data-idx="${idx}" aria-label="Remove ${esc(p.champ)}" title="Remove ${esc(p.champ)} from the draft">${ICON.x}</button>
           </div>
           <div class="pick-info"><div class="slot">${side}${i + 1}${p.me ? " · you" : ""}</div><div class="cname">${esc(p.champ)}</div>
-          <span class="role" data-side="${side}" data-idx="${idx}" title="${p.manual ? "Role set by you: click to change it" : "Click to change role"}">${ROLE_NAME[role] || (instant ? "…" : "?")}${p.manual ? ICON.pen : ""}</span></div></div>`;
+          <span class="role" data-side="${side}" data-idx="${idx}" title="${p.manual ? "Role set by you: click to change it" : "Click to change role"}">${ROLE_NAME[role] || (instant ? "…" : "?")}${p.manual ? ICON.pen : ""}</span>${gradeHTML(side, p.champ)}</div></div>`;
       } else if (hov && BY_NAME[hov]) {   // a teammate hovering (or planning) a champion, or you
         const mine = S.slot && String(i + 1) === String(S.slot) && side === S.us;
         ph += `<div class="pick hovering ${cur ? "current" : ""}" style="--splash:url('${centerImg(hov)}')" title="${mine ? "You're" : "Your teammate is"} hovering ${esc(hov)} in the client">
@@ -1263,6 +1263,58 @@ function playReveal(pBlue) {
   const bar = $("#winbar").getBoundingClientRect();
   if (bar.width) window.ACPFx?.burst(bar.left + bar.width * pBlue, bar.top + bar.height / 2, { dir: side === "B" ? -1 : 1, rgb: rgb.replace(/ /g, ""), n: 64 });
 }
+/* Pick grades (2026-12-09): each pick locked while the page watches gets a small stamp on its banner, where it
+   stood among the suggestions a moment before ("Top pick", "#3 pick") and how far it moved the odds for its team
+   ("+2.4%"); a chip with that swing floats up from the meter's seam once. When the draft is complete the pick that
+   moved its team's odds the most wears a crown. Nothing runs between picks: plain text and one short animation. */
+const GRADE = new Map();   // "B|Ahri" -> { rank, swing }
+const GRADED = { n: -1, side: "", recs: [] };   // the draft just before: picks so far and who was suggested
+function noteGrade(pBlue, before) {
+  const n = S.blue.length + S.red.length;
+  if (!n) GRADE.clear();
+  let added = false;
+  if (METER.drawn && !S.loaded && S.mode !== "stats" && n === GRADED.n + 1) {
+    const side = GRADED.blue !== S.blue.length ? "B" : "R";
+    const champ = (side === "B" ? S.blue : S.red).at(-1)?.champ;
+    if (champ && !GRADE.has(`${side}|${champ}`)) {
+      const swing = side === "B" ? pBlue - before : before - pBlue;
+      GRADE.set(`${side}|${champ}`, { rank: GRADED.side === side ? GRADED.recs.indexOf(champ) : -1, swing });
+      swingChip(pBlue, swing, side);
+      added = true;
+    }
+  }
+  const live = RES?.next?.action === "pick" && !RES.complete;
+  Object.assign(GRADED, { n, blue: S.blue.length, side: live ? RES.acting : "", recs: live ? (RES.recs || []).map((r) => r.champ) : [] });
+  return added;
+}
+function gradeHTML(side, champ) {
+  const g = GRADE.get(`${side}|${champ}`);
+  if (!g) return "";
+  let mvp = false;
+  if (RES?.complete) {   // the biggest swing of the finished draft
+    let best = null;
+    for (const [k, v] of GRADE) if (v.swing > 0.003 && (!best || v.swing > best[1].swing)) best = [k, v];
+    mvp = best?.[0] === `${side}|${champ}`;
+  }
+  const rank = g.rank === 0 ? "Top pick" : g.rank > 0 && g.rank < 5 ? `#${g.rank + 1} pick` : "";
+  const sw = Math.abs(g.swing) >= 0.0005 ? `<b class="${g.swing >= 0 ? "up" : "down"}">${g.swing >= 0 ? "+" : "−"}${(Math.abs(g.swing) * 100).toFixed(1)}%</b>` : "";
+  if (!rank && !sw && !mvp) return "";
+  const tip = `${rank ? `${rank} of the suggestions a moment before. ` : ""}${sw ? `It moved ${SIDE[side]}'s win chance by ${(g.swing * 100).toFixed(1)} points.` : ""}${mvp ? " The biggest swing of this draft." : ""}`;
+  return `<span class="grade${rank === "Top pick" ? " top" : ""}${mvp ? " mvp" : ""}" title="${tip.trim()}">${mvp ? `<i aria-hidden="true">★</i>` : ""}${rank ? `<em>${rank}</em>` : ""}${sw}</span>`;
+}
+function swingChip(pBlue, swing, side) {   // "+2.4%" rising from the seam, once
+  const bar = $("#winbar")?.getBoundingClientRect();
+  if (!bar?.width || Math.abs(swing) < 0.003 || document.documentElement.classList.contains("fx-calm")) return;
+  const el = document.createElement("div");
+  el.className = `swing-chip to-${side}${swing < 0 ? " down" : ""}`;
+  el.textContent = `${swing >= 0 ? "+" : "−"}${(Math.abs(swing) * 100).toFixed(1)}%`;
+  el.style.left = `${bar.left + bar.width * pBlue}px`;
+  el.style.top = `${bar.top}px`;
+  el.setAttribute("aria-hidden", "true");
+  document.body.append(el);
+  el.addEventListener("animationend", () => el.remove(), { once: true });
+  setTimeout(() => el.remove(), 2500);   // (in case the animation never ends: a hidden tab)
+}
 function renderWinbar() {
   previewOff();
   let pBlue = LAST_P, label = "";
@@ -1278,6 +1330,7 @@ function renderWinbar() {
   if (!S.blue.length && !S.red.length) pBlue = 0.5;   // out of a game: an even 50/50 (see above)
   const before = LAST_P;
   LAST_P = pBlue;
+  if (noteGrade(pBlue, before) || (RES.complete && !REVEAL.done && GRADE.size)) renderTeams();   // (the new stamp, or the crown)
   setBar(pBlue);
   METER.label = label;
   $("#wbLabel").innerHTML = label;
