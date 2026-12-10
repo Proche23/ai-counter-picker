@@ -2029,7 +2029,7 @@ function inferredItemsHTML(bd) {
 function skillsHTML(sk) {
   if (!sk || !sk.max?.length || !sk.seq) return "";
   const seq = [...sk.seq];
-  let h = `<h3>Skill order <span class="h3note">${sk.games} games with Riot timelines</span></h3>`;
+  let h = `<h3>Skill order <span class="h3note">${esc(sk.note || `${sk.games} games with Riot timelines`)}</span></h3>`;
   h += `<div class="skillgrid" style="grid-template-columns:minmax(26px,auto) repeat(${seq.length},minmax(var(--lv-min,13px),1fr))" role="img" aria-label="Skill order, levels 1 to ${seq.length}: ${seq.join(" ")}">`;
   h += `<div class="hdr"></div>${seq.map((_, i) => `<div class="hdr">${i + 1}</div>`).join("")}`;
   for (const k of "QWER") {
