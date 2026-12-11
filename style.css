@@ -889,6 +889,8 @@ button.mb-champ.on small { color: var(--accent-ink); }
 .items.small .item img { width: 32px; height: 32px; }
 h3 .h3note { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--text-dim); font-size: 12px; margin-left: 4px; }
 .buyrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 4px 0 10px; }
+.rrole .syn { color: var(--good, #5fd38d); white-space: nowrap; }   /* (2.7: best combo with a teammate) */
+ul.plays { margin: 4px 0 10px; padding-left: 18px; } ul.plays li { margin: 3px 0; line-height: 1.35; }   /* (2.7: the next play) */
 .buylabel { display: flex; flex-direction: column; min-width: 78px; font-size: 12px; color: var(--gold-hi); font-weight: 600; }
 .buylabel b { color: var(--gold); font-weight: 600; font-size: 11.5px; }
 .buyalt { font-size: 12px; }
