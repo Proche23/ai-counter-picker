@@ -1660,7 +1660,9 @@ function whyHTML() {
     const bans = RES.bans || [];
     const own = (RES.own_targets || []).filter((o) => !bans.some((b) => b.champ === o.champ)).slice(0, 4);
     return `<h2>Ban priorities</h2><p class="muted">What ${SIDE[RES.acting === "B" ? "R" : "B"]} would most like to pick right now.</p>
-      <ol>${bans.map((b) => `<li>${chip(b.champ, ROLE_NAME[b.role])} ${b.likely != null ? `<b>${pct(b.likely)}</b> likely to be picked · ` : ""}${b.components.win > 0.05 ? `+${b.components.win.toFixed(1)} pts for them · ` : ""}${pct(b.evidence.presence)} presence${b.evidence.lane ? ` · ${b.evidence.lane.record} vs your ${esc(b.evidence.lane.opp)}` : ""}</li>`).join("")}</ol>
+      <ol class="banpri">${bans.map((b) => `<li>${chip(b.champ, ROLE_NAME[b.role])}<span class="bp-stats">${[   // (2026-12-12: each fact whole, never split across lines)
+        b.likely != null ? `<b>${pct(b.likely)}</b> likely to be picked` : "", b.components.win > 0.05 ? `+${b.components.win.toFixed(1)} pts for them` : "",
+        `${pct(b.evidence.presence)} presence`, b.evidence.lane ? `${b.evidence.lane.record} vs your ${esc(b.evidence.lane.opp)}` : ""].filter(Boolean).map((x) => `<span>${x}</span>`).join(" · ")}</span></li>`).join("")}</ol>
       <p class="muted">Ranked by expected damage: how likely they are to pick it × how much it helps them. This matched real pro bans far better than strength alone.</p>
       ${own.length ? `<h3>Keep for yourself</h3>${own.map((o) => chip(o.champ, ROLE_NAME[o.role])).join("")}` : ""}`;
   }
@@ -1764,7 +1766,17 @@ function ingameP(st, minute, goldOnly = false) {
     : feats.slice(0, nState).map((f) => st[f] || 0).concat([ig.prior, ig.tempo, g * ig.tempo]);
   const z = (m) => { const mm = models[String(m)]; return mm.b + mm.w.reduce((acc, w, i) => acc + w * x[i], 0); };
   const zz = lo === hi ? z(lo) : (1 - (t - lo) / (hi - lo)) * z(lo) + ((t - lo) / (hi - lo)) * z(hi);
-  return 1 / (1 + Math.exp(-zz));
+  return 1 / (1 + Math.exp(-zz / (LIVE.auto ? soloTemp(minute) : 1)));
+}
+// Your own games are solo queue, where leads are thrown more than in pro play (postmortem.py, 2026-12-12: of 4,771
+// solo games the pro model had at 80%+, 674 turned around where its numbers allowed 431). Following your game, its
+// lean is divided by T for the minute (1.06 at 5 min to 1.58 at 25), fitted on the older half of 5,590 solo queue
+// games of 2026 and checked on the newer half (better at every minute).
+function soloTemp(minute) {
+  const T = META?.winpaths?.solo_temp || {}, ms = Object.keys(T).map(Number).sort((a, b) => a - b);
+  if (!ms.length) return 1;
+  const m = Math.max(ms[0], Math.min(ms[ms.length - 1], minute)), lo = Math.max(...ms.filter((x) => x <= m)), hi = Math.min(...ms.filter((x) => x >= m));
+  return lo === hi ? T[lo] : T[lo] + (T[hi] - T[lo]) * (m - lo) / (hi - lo);
 }
 
 function liveHTML() {
@@ -2713,36 +2725,82 @@ function liveBuy(d, player, players) {
 // picked (two Lifeline, Spellblade or Last Whisper items: Data Dragon's unique passives). [{item, why}], k at most.
 const haveItem = (n, d, owned) => owned.has(String(META.items[n])) || hasBoots(n, d, owned) || (d?.more?.same?.[n] || []).some((x) => owned.has(x));
 const blockedBy = (n, d, ids) => (d?.more?.excl?.[n] || []).some((x) => ids.has(x));
-// Boots once bought stay bought. The game's live data lists only slots 0-6 (the six and the trinket): once a bot
-// laner's role quest is done its boots move to the role-quest slot, and boots bought after that go straight there,
-// and the game stops listing them at all (2026-12-11). So: boots seen once in a game count as owned for the rest
-// of it, also after the page reloads (kept per game in localStorage), and a bot laner with no listed boots whose move
-// speed beyond champion and listed items (ms_extra) stays at boots level (+38 or more: tier-2 boots give 45-55, the
-// basic Boots 25) for 15 s of game time owns them. A slow only delays that; a short speed-up can't fake it.
-const BS = { key: "", t: 0, id: null, start: 0, ms: [] };
+// Boots once bought stay bought, and only boots you really bought (2026-12-12). The game's live data lists only slots
+// 0-6 (the six and the trinket): once a bot laner's role quest is done its boots move to the role-quest slot, boots
+// bought after that go straight there, and the game stops listing them. So your boots count as owned when:
+// - they were seen in your slots this game (kept per game in localStorage, so also after the page reloads);
+// - your gold fell by a pair's price while what your listed items are worth (inv) didn't rise to match: the gold
+//   went into the slot the game doesn't list (a sale raises your gold, so it never counts);
+// - you said so: the boots check (bottom right of the helper's window, or the button here) flips what it shows.
+// Move speed alone no longer counts (2.7 did: it read "bought" with no boots); it's only a hint on the check.
+const BS = { key: "", t: 0, id: null, t1: false, how: "", at: null, start: 0, prev: null, set: "", cmd: -1, hint: null };
+function bootsSave() {
+  try { localStorage.setItem("acpBoots", JSON.stringify({ key: BS.key, start: BS.start, id: BS.id, t1: BS.t1, how: BS.how, at: BS.at, set: BS.set })); } catch { /* (no storage) */ }
+}
+function bootsFlip(to) {   // the boots check: "yes" or "no" for the rest of this game (the next game starts on its own again)
+  BS.set = to === "yes" || to === "no" ? to : "";
+  bootsSave();
+}
 function withSeenBoots(d, player, time) {
   const key = `${player.champ}|${player.side}`, t = time || 0, start = Math.round(Date.now() / 1000 - t);
   if (key !== BS.key || t < BS.t - 30) {   // (another champion, or a new game: what this game's page saw before a reload)
-    Object.assign(BS, { key, id: null, start, ms: [] });
+    Object.assign(BS, { key, id: null, t1: false, how: "", at: null, start, prev: null, set: "", hint: null });
     try {
       const k = JSON.parse(localStorage.getItem("acpBoots") || "null");
-      if (k && k.key === key && Math.abs(k.start - start) < 180 && /^\d{1,6}$/.test(k.id)) BS.id = k.id;
+      if (k && k.key === key && Math.abs(k.start - start) < 180) {
+        if (/^\d{1,6}$/.test(k.id || "")) Object.assign(BS, { id: k.id, how: k.how === "bought" ? "bought" : "seen", at: typeof k.at === "number" ? k.at : null });
+        BS.t1 = !!k.t1;
+        if (k.set === "yes" || k.set === "no") BS.set = k.set;
+      }
     } catch { /* (no storage) */ }
   }
   BS.t = t;
-  const items = (player.items || []).map(String), boots = new Set(d?.boots_ids || []);
-  const seen = items.find((x) => boots.has(x)) || (boots.has(String(player.role_item)) ? String(player.role_item) : null);
-  if (!seen && !BS.id && d?.role === "BOT" && typeof player.ms_extra === "number") {
-    BS.ms = [...BS.ms.filter(([x]) => x >= t - 20 && x < t), [t, player.ms_extra]];
-    const fast = BS.ms.length >= 3 && t - BS.ms[0][0] >= 15 && Math.min(...BS.ms.map(([, v]) => v)) >= 38;
-    const mine = String(META?.items?.[d.boots_item] || "");
-    if (fast) BS.id = boots.has(mine) ? mine : [...boots][0] || null;   // (the build's boots: which pair isn't shown)
+  const cmd = CL.st?.bootsCmd;   // (helper 2.8: a click on its boots check)
+  if (cmd && typeof cmd.n === "number" && cmd.n !== BS.cmd) {
+    if (BS.cmd !== -1 || cmd.to) bootsFlip(cmd.to);
+    BS.cmd = cmd.n;
   }
-  if (seen) BS.id = seen;
-  if (BS.id) try { localStorage.setItem("acpBoots", JSON.stringify({ key, start: BS.start, id: BS.id })); } catch { /* (no storage) */ }
-  const all = BS.id && !items.includes(BS.id) ? [...items, BS.id] : items;
-  const apart = d?.role === "BOT" || (BS.id && (!items.includes(BS.id) || String(player.role_item) === BS.id));
-  return { ...player, items: all, bootsApart: !!apart };
+  const before = JSON.stringify([BS.id, BS.t1, BS.how]);
+  const items = (player.items || []).map(String), boots = new Set(d?.boots_ids || []);
+  const listed = items.find((x) => boots.has(x)) || (boots.has(String(player.role_item)) ? String(player.role_item) : null);
+  if (listed) Object.assign(BS, { id: listed, how: "slot", at: BS.id === listed && BS.at != null ? BS.at : Math.round(t) });
+  else if (BS.how === "slot") BS.how = "seen";   // (seen in your slots, gone from the list since: the role-quest slot)
+  if (items.includes("1001")) BS.t1 = false;   // (the basic Boots in your slots: none in the hidden slot)
+  if (typeof player.gold === "number" && typeof player.inv === "number") {
+    const p = BS.prev, dt = p ? t - p.t : 0;
+    if (p && dt > 0 && dt <= 8 && p.gold - player.gold > 0) {
+      const spent = (p.gold - player.gold) - (player.inv - p.inv), slack = 15 + 4 * dt;   // (gold that went nowhere listed)
+      const price = d?.boots_gold || {}, near = (v) => v > 0 && spent >= v - slack && spent <= v + 10;
+      if (!BS.id && spent > 150) {
+        const cut = BS.t1 ? (price["1001"] || 300) : 0, mine = String(META?.items?.[d.boots_item] || "");
+        const fits = [...boots].filter((x) => price[x] && near(price[x] - cut))
+          .sort((x, y) => (y === mine) - (x === mine) || Math.abs(price[x] - cut - spent) - Math.abs(price[y] - cut - spent));
+        if (fits.length) Object.assign(BS, { id: fits[0], how: "bought", at: Math.round(t), t1: false });
+        else if (!BS.t1 && near(price["1001"] || 300)) BS.t1 = true;
+      }
+    }
+    BS.prev = { t, gold: player.gold, inv: player.inv };
+  }
+  BS.hint = !BS.id && typeof player.ms_extra === "number" && player.ms_extra >= 38 ? Math.round(player.ms_extra) : null;
+  if (JSON.stringify([BS.id, BS.t1, BS.how]) !== before) bootsSave();
+  const mine = String(META?.items?.[d?.boots_item] || ""), set = BS.set;
+  const has = set === "yes" || (set !== "no" && !!BS.id);
+  const id = BS.id || (boots.has(mine) ? mine : [...boots][0] || null);
+  let all = items;
+  if (set === "no") all = items.filter((x) => !boots.has(x));
+  else if (has && id && !items.includes(id)) all = [...items, id];
+  const apart = d?.role === "BOT" || (has && id && (!items.includes(id) || String(player.role_item) === id));
+  const check = { has, id: has ? id : null, how: set ? "set" : has ? BS.how : BS.t1 ? "basic" : "none", at: BS.at, hint: BS.hint };
+  return { ...player, items: all, bootsApart: !!apart, boots: check };
+}
+// What the boots check says (the helper's window and the build panel): owned or not, and how it knows
+function bootsWords(c) {
+  if (!c) return "";
+  const at = c.at != null ? ` at ${fmtClock(c.at)}` : "";
+  if (c.how === "set") return c.has ? "Boots: yes (set by you)" : "No boots (set by you)";
+  if (c.has) return c.how === "slot" ? "Boots: in your item slots" : c.how === "bought" ? `Boots: role-quest slot (bought${at})` : `Boots: role-quest slot (seen${at})`;
+  if (c.how === "basic") return "Basic Boots only (role-quest slot)";
+  return c.hint ? `No boots seen (speed +${c.hint}: click if you have them)` : "No boots seen";
 }
 function freeSlots(d, player) {   // of your six item slots, the ones without a finished item (legendary, or boots there)
   const fin = new Set(d?.more?.finished_ids || []), boots = new Set(d?.boots_ids || []);
@@ -2899,6 +2957,18 @@ function reactNow(d, player, players) {
   }
   return out.sort((a, b) => b.rate - a.rate);
 }
+// What won games from where your team is now (postmortem.py's win paths, 2026-12-12): at 10, 15, 20 or 25 minutes,
+// by your gold lead, how often solo queue teams won, and the next objectives that moved it most (your team got it
+// first vs theirs did). {m, bucket, lead, n, wr, plays: [[play, wr if you get it, wr if they do, games]]} or null.
+const WP_BUCKET = (k) => (k < -4 ? "behind 4k+" : k < -1.5 ? "behind 1.5-4k" : k < 1.5 ? "even" : k < 4 ? "ahead 1.5-4k" : "ahead 4k+");
+function winPath(g, side) {
+  const W = META?.winpaths?.solo?.paths;
+  if (!W || !g?.state || (g.time || 0) < 540) return null;
+  const m = [25, 20, 15, 10].find((x) => g.time >= x * 60 - 60);
+  const lead = (g.state.gold || 0) * (side === "R" ? -1 : 1), b = WP_BUCKET(lead), cell = W[String(m)]?.[b];
+  return cell ? { m, bucket: b, lead, ...cell } : null;
+}
+const WP_NAME = { baron: "Baron", elder: "Elder Dragon", dragon: "Dragon", herald: "Rift Herald", grubs: "Void Grubs", fight: "the next teamfight" };
 // The next play (helper 2.7): what to do now, from the live game: the objectives and their timers, who's dead and
 // for how long, buffs, inhibitors, your gold, level spikes in lane and whether your team is ahead. Each tip is
 // {t (what to do, short), w (why), s (how pressing)}, the most pressing first; the value of an objective is the win
@@ -2916,29 +2986,47 @@ function nextPlays(d, me, g, buy) {
   const fd = foes.filter((p) => p.dead && p.respawn >= 8), md = mates.filter((p) => p.dead && p.respawn >= 8);
   const up = fd.length - md.length;
   const clock = (s) => fmtClock(Math.max(0, Math.round(s)));
-  const val = (k) => { const f = OBJ_DELTA[k]; const v = f ? playValue(g, side, f(g, side)) : null; return v == null || v < 0.005 || t < 300 ? "" : ` (+${(v * 100).toFixed(1)}% to win if you take it)`; };
+  const val = (k) => { const f = OBJ_DELTA[k]; const v = f ? playValue(g, side, f(g, side)) : null; return v == null || v < 0.005 || t < 300 ? "" : ` Worth +${(v * 100).toFixed(1)}% to win now.`; };
   const pUs = LIVE.p == null ? null : side === "R" ? 1 - LIVE.p : LIVE.p;
   if (me.dead) {
     const gp = buy ? goldPlan(d, me, buy.item) : null;
     tips.push({ t: `You're back in ${clock(me.respawn)}${gp ? `: buy ${gp.buy}` : ""}`, w: gp ? `${me.gold} gold ${gp.done ? "finishes" : "buys"} ${gp.buy}${gp.done ? "" : ` toward ${gp.item}`}.` : "Plan your next move while you wait.", s: 100 });
   }
-  const objs = objectives(g);
+  const objs = objectives(g), wp = winPath(g, side), pc = (x) => `${Math.round(x * 100)}%`;
+  const stat = (k) => {   // (2026-12-12) what taking it meant in solo queue games from this spot
+    const row = wp?.plays.find(([x]) => x === k);
+    return row ? `Teams in your spot that took it won ${pc(row[1])} (${pc(row[2])} if not).` : "";
+  };
   for (const o of objs) {
     const v = OBJ_DELTA[o.k] ? playValue(g, side, OBJ_DELTA[o.k](g, side)) : null;
     if (o.in <= 0) {   // up now
       if (up >= 1 && fd.length && (o.k !== "baron" || up >= 2 || (pUs ?? 0.5) >= 0.6)) {
         const back = Math.min(...fd.map((p) => p.respawn));
-        tips.push({ t: `Take ${o.name} now: ${fd.length} of theirs ${fd.length === 1 ? "is" : "are"} dead`, w: `${fd.map((p) => p.champ).slice(0, 3).join(", ")} back in ${clock(back)}${val(o.k)}.`, s: 90 + (v || 0) * 100 });
+        tips.push({ t: `Take ${o.name} now: ${fd.length} of theirs ${fd.length === 1 ? "is" : "are"} dead`, w: `${fd.map((p) => p.champ).slice(0, 3).join(", ")} back in ${clock(back)}.${val(o.k)} ${stat(o.k)}`.trim(), s: 90 + (v || 0) * 100 });
       } else if (["dragon", "grubs", "herald"].includes(o.k) && t < (o.until || 1e9)) {
         const ahead = (pUs ?? 0.5) >= 0.55, behind = (pUs ?? 0.5) <= 0.42;
         tips.push({ t: `${o.name} is up: ${behind ? "only contest it if your jungler is there first" : ahead ? "take it with your jungler" : "set vision and take it when your lanes are pushed"}`,
-                    w: `${behind ? "Your team is behind: trade for the other side of the map instead of a losing fight." : "Pro teams that take it win more."}${val(o.k)}`, s: 50 + (v || 0) * 100 });
+                    w: `${behind ? "Your team is behind: trade for the other side of the map instead of a losing fight." : stat(o.k) || "Pro teams that take it win more."}${val(o.k)}`, s: 50 + (v || 0) * 100 });
       } else if (o.k === "baron" || o.k === "elder") {
-        tips.push({ t: `${o.name} is up: ${(pUs ?? 0.5) >= 0.55 ? "push waves, then force it with vision" : "keep vision on it; don't let them start it free"}`, w: `${val(o.k).trim() || "A big objective."}`, s: 55 + (v || 0) * 100 });
+        tips.push({ t: `${o.name} is up: ${(pUs ?? 0.5) >= 0.55 ? "push waves, then force it with vision" : "keep vision on it; don't let them start it free"}`, w: `${stat(o.k) || "A big objective."}${val(o.k)}`, s: 55 + (v || 0) * 100 });
       }
     } else if (o.in <= 75 && (!o.until || t < o.until)) {   // spawning soon: get ready
       const go = ROLE_GO[o.k]?.[role] || ROLE_GO[o.k]?.[""];
-      if (go) tips.push({ t: `${o.name} in ${clock(o.in)}: ${go}`, w: `Be there first with your lanes pushed${val(o.k)}.`, s: 80 - o.in / 10 + (v || 0) * 100 });
+      if (go) tips.push({ t: `${o.name} in ${clock(o.in)}: ${go}`, w: `Be there first with your lanes pushed.${val(o.k)}`, s: 80 - o.in / 10 + (v || 0) * 100 });
+    }
+  }
+  if (wp) {   // (2026-12-12) the best route from here, by what solo queue teams in this spot did to win
+    const live = new Set(objs.filter((x) => x.in <= 90 && (!x.until || t < x.until)).map((x) => x.k));   // (up, or up within 1:30)
+    const fits = wp.plays.filter(([k]) => k === "fight" || live.has(k) && (k !== "baron" || t >= 1140));
+    const best = fits.filter(([k]) => k !== "fight").sort((a, b) => (b[1] - b[2]) - (a[1] - a[2]))[0] || fits[0];
+    if (best && t >= 900 && !tips.some((x) => x.t.includes(WP_NAME[best[0]]))) {
+      const [k, did, oth, n] = best, nm = WP_NAME[k], lk = `${Math.abs(wp.lead).toFixed(1)}k`;
+      const [t1, how] = k === "fight" ? [`${wp.bucket === "even" ? "Even game" : wp.lead > 0 ? `Ahead ${lk}` : `Behind ${lk}`}: the next teamfight decides it`, "Fight with numbers or vision, never into fog."]
+        : wp.lead <= -1.5 ? [`Behind ${lk}: ${nm} is your way back`, k === "baron" ? "Ward it and wait for a pick; don't flip a coin on it." : "Play for it, not for kills."]
+        : wp.lead >= 1.5 ? [`Ahead ${lk}: close it out with ${nm}`, "Don't chase into their jungle for kills."]
+        : [`Even game: ${nm} decides it`, "Be there first with your waves pushed."];
+      tips.push({ t: t1, w: `In ${n.toLocaleString("en-US")} solo games from ${wp.m} min like this, the team that got ${k === "fight" ? "it" : nm} won ${pc(did)} (${pc(oth)} if the other did). ${how}`.slice(0, 170),
+                  s: 47 + Math.min(10, (did - oth) * 10) });
     }
   }
   const o = g.obj || {};
@@ -3013,7 +3101,8 @@ function helperItems(d, player, buy) {   // the build path's first 6 items with 
     HI.build = { v: VER, champ: d.champ, path,
                  next: buy && META.items[buy.item] ? { id: id(buy.item), name: buy.item, why: buy.why } : null,
                  start: helperStart(d.build, id, owned), spot: helperSpot(d.build),
-                 runes: helperRunes(d.build, d.champ), skills: helperSkills(d.build), also, tips, gold: typeof player.gold === "number" ? player.gold : null };
+                 runes: helperRunes(d.build, d.champ), skills: helperSkills(d.build), also, tips, gold: typeof player.gold === "number" ? player.gold : null,
+                 boots: player.boots ? { has: player.boots.has, id: player.boots.id || "", say: bootsWords(player.boots) } : null };
   }
   helperSend();
 }
@@ -3158,6 +3247,7 @@ function updateBuildAdvice() {
     if (buy) html += `<h3>Next shop target</h3><div class="buyrow">${itemTile(buy.item)}<p>${esc(buy.why)}</p></div>`;
     const plays = me.me ? nextPlays(d, me, game, buy) : [];   // (2.7: what to do now, as the helper shows it; yours only)
     if (plays.length) html += `<h3>Next play</h3><ul class="plays">${plays.map((x) => `<li><b>${esc(x.t)}</b> <span class="muted">${esc(x.w)}</span></li>`).join("")}</ul>`;
+    if (me.me && me.boots) html += `<div class="bootcheck${me.boots.has ? " on" : ""}"><span>${esc(bootsWords(me.boots))}</span><button type="button" data-boots="${me.boots.has ? "no" : "yes"}">${me.boots.has ? "I don't have them" : "I have them"}</button></div>`;
     html += `<h3>Runes equipped</h3><p>${player.runes?.length ? player.runes.map(esc).join(" · ") : "Waiting for rune details from League."}</p>`;
     helperItems(d, me, buy);
   } else if (!game && d.draft_rune) {
@@ -3167,6 +3257,16 @@ function updateBuildAdvice() {
   const reference = $("#mbRuneReference");
   if (reference) reference.hidden = !!player;
   if (MB.advice !== html) { box.innerHTML = html; MB.advice = html; }
+  if (!box.dataset.boots) {   // (once: the boots check's button)
+    box.dataset.boots = "1";
+    box.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-boots]");
+      if (!b) return;
+      bootsFlip(b.dataset.boots);
+      MB.advice = "";
+      updateBuildAdvice();
+    });
+  }
 }
 
 function myBuildHTML(d) {

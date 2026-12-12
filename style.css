@@ -891,6 +891,13 @@ h3 .h3note { text-transform: none; letter-spacing: 0; font-weight: 400; color: v
 .buyrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 4px 0 10px; }
 .rrole .syn { color: var(--good, #5fd38d); white-space: nowrap; }   /* (2.7: best combo with a teammate) */
 ul.plays { margin: 4px 0 10px; padding-left: 18px; } ul.plays li { margin: 3px 0; line-height: 1.35; }   /* (2.7: the next play) */
+/* (2026-12-12) the boots check: are your boots really there (a bot laner's role-quest slot isn't in the game's list) */
+.bootcheck { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0 10px; padding: 6px 10px; border: 1px solid rgba(255, 190, 90, .35); border-radius: 8px; font-size: .9em; }
+/* (2026-12-12) ban priorities: the champion, then its numbers on one tidy line, no fact split in two */
+.banpri li { margin: 0 0 9px; } .banpri .bp-stats { display: block; margin-top: 3px; font-size: .92em; color: var(--text-dim); } .banpri .bp-stats > span { white-space: nowrap; } .banpri .bp-stats b { color: var(--text); }
+.bootcheck.on { border-color: rgba(63, 210, 138, .35); }
+.bootcheck button { font: inherit; font-size: .85em; padding: 2px 9px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+.bootcheck button:hover { border-color: var(--good); }
 .buylabel { display: flex; flex-direction: column; min-width: 78px; font-size: 12px; color: var(--gold-hi); font-weight: 600; }
 .buylabel b { color: var(--gold); font-weight: 600; font-size: 11.5px; }
 .buyalt { font-size: 12px; }
@@ -1116,6 +1123,16 @@ button.linkish:hover { color: var(--gold-hi); text-shadow: none; }
    few changes worth showing fade in place. Transitions are 0s, not a hair above it: any length at all made every
    change (a margin, a height) land a frame late, so the board settled in two steps (since 2026-12-06). */
 html.fx-calm *, html.fx-calm *::before, html.fx-calm *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0ms !important; transition-duration: 0s !important; }
+/* (2026-12-12) the effects governor (theme.js): on a machine that struggles, Full effects step down by themselves.
+   Balanced (data-fxq 1): the decorative loops rest (the stream along the win meter, the sigil, the breathing glow
+   of your team and the gold buttons). Light (0): besides, every loop plays once, except what says something (your
+   turn, a swap, the clock running low, the queue, a spinner, the champion line). */
+html:is([data-fxq="0"], [data-fxq="1"]) .meter .wb-blue::after, html:is([data-fxq="0"], [data-fxq="1"]) .meter .wb-red::after,
+html:is([data-fxq="0"], [data-fxq="1"]) .sigil::before, html:is([data-fxq="0"], [data-fxq="1"]) .sigil::after,
+html:is([data-fxq="0"], [data-fxq="1"]) .team.yours::after, html:is([data-fxq="0"], [data-fxq="1"]) button.gold::before { animation: none !important; }
+html[data-fxq="0"] *, html[data-fxq="0"] *::before, html[data-fxq="0"] *::after { animation-iteration-count: 1 !important; }
+html[data-fxq="0"] :is(.ban.current, .pick.swapping, .tk-row.current, .tk-phase.mine-turn, .clock.low i, .tk-clock.low i, .client-gem, .tk-status i, .pool.moving .pool-track, .spin, .spin-inline, .tk-dots i) { animation-iteration-count: infinite !important; }
+html[data-fxq="0"] :is(.pick.current, .pick.swapping, .ban.current, .tk-row.current)::after, html[data-fxq="0"] .ban.current::before { animation-iteration-count: infinite !important; }
 /* the champion line was asked to move: keep it, it's slow and stops under the mouse */
 html.fx-calm .pool.moving .pool-track { animation-duration: var(--dur, 10s) !important; animation-iteration-count: infinite !important; }
 /* the champions behind the page take turns with a slow fade (a fade has no movement in it; a cut from one

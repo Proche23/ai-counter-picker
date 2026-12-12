@@ -11,7 +11,12 @@
    swirl of petals, rising embers or bubbles; the Void's motes are pulled in instead).
    Messages (theme.js): init {canvas, W, H, dpr} · size {W, H, dpr} · theme {id, cols: {name: "r,g,b"}} ·
    state {field, full} (field: on, the page in view, no game running; full: Full effects, else it holds still) ·
-   ptr {x, y, vx, vy} · ptrOff · burst {x, y, o} · cast {x, y, k} · sig {x, y} (the region's signature moment) */
+   ptr {x, y, vx, vy} · ptrOff · burst {x, y, o} · cast {x, y, k} · sig {x, y} (the region's signature moment) ·
+   quality {dens, fps, res, extras, idle} (2026-12-12, theme.js's governor: how many particles (share of the
+   region's), at most how many frames a second, the canvas's resolution (share of the screen's), the extras
+   (Targon's constellations and shooting stars, the regions' moments) and idle (no mouse or keys for a while:
+   30 frames a second at most). stats answers {frames, slow, worst, cost (ms of drawing a frame, mean), cap (its frame
+   budget), ...} so the governor can tell a struggling machine from a busy moment. */
 (function (G) {
   const PRESETS = {
     hextech:     { kind: "glow", n: 46, size: [0.9, 2.4], vx: [-4, 4], vy: [-15, -6], sway: 9, tw: 1, cols: ["energy", "accent", "energy-hi"] },
@@ -40,7 +45,11 @@
   function make(cv) {
     const ctx = cv.getContext("2d");
     let W = 0, H = 0, raf = 0, last = 0, clock = 0;
-    const stats = { frames: 0, slow: 0, worst: 0 };   // (for checking: frames drawn, gaps over 2 frames, the longest gap)
+    const stats = { frames: 0, slow: 0, worst: 0, cost: 0 };   // (frames drawn, gaps over 2 frame budgets, the longest gap, ms drawing)
+    // (2026-12-12) the governor's settings: share of the region's particles, frames a second at most, the canvas's
+    // resolution, the extras, and idle (half the frames: nobody's moving the mouse)
+    const Q = { dens: 1, fps: 130, res: 1, extras: true, idle: false };
+    let dprWant = 1;
     let preset = PRESETS.hextech, cols = {}, rgbs = [], sprites = [], parts = [], bursts = [], casts = [], rings = [], shooting = null;
     const st = { field: false, full: false };
     const ptr = { x: 0, y: 0, vx: 0, vy: 0, on: false };   // the mouse: where, how fast
@@ -86,11 +95,13 @@
     }
     function seed() {
       const area = (W * H) / (1440 * 900);
-      const n = Math.round(preset.n * Math.min(1.35, Math.max(0.32, area)));
+      const n = Math.round(preset.n * Q.dens * Math.min(1.35, Math.max(0.32, area)));
       parts = Array.from({ length: n }, () => spawn({}, true));
       shooting = null;
     }
     function size(w, h, dpr) {
+      dprWant = dpr;
+      dpr = Math.max(0.75, dpr * Q.res);   // (the governor's resolution: soft lights look the same a little smaller)
       W = w;
       H = h;
       cv.width = Math.max(1, Math.round(W * dpr));
@@ -411,7 +422,7 @@
     function stepSig(dt) {
       if (!sig) {
         sigWait -= dt;
-        if (sigWait <= 0) fireSig();
+        if (sigWait <= 0) { if (Q.extras) fireSig(); else sigWait = rnd(16, 30); }
         return;
       }
       sig.life += dt;
@@ -474,7 +485,7 @@
       for (const r of rings) r.life += dt;
       rings = rings.filter((r) => r.life < r.max);
       if (P.kind === "star") {   // now and then a shooting star crosses the top of the sky
-        if (!shooting && Math.random() < dt / 7) shooting = { x: rnd(W * 0.1, W * 0.7), y: rnd(10, H * 0.3), vx: rnd(380, 560), vy: rnd(90, 160), life: 0 };
+        if (!shooting && Q.extras && Math.random() < dt / 7) shooting = { x: rnd(W * 0.1, W * 0.7), y: rnd(10, H * 0.3), vx: rnd(380, 560), vy: rnd(90, 160), life: 0 };
         if (shooting) { shooting.life += dt; shooting.x += shooting.vx * dt; shooting.y += shooting.vy * dt; if (shooting.life > 0.9) shooting = null; }
       }
     }
@@ -485,7 +496,7 @@
         const tw = preset.tw ? 0.55 + 0.45 * Math.sin(clock * preset.tw * p.f * 3 + p.ph) : 1;
         drawOne(p, p.a * tw);
       }
-      if (preset.kind === "star" && ptr.on && st.full) constellations();
+      if (preset.kind === "star" && ptr.on && st.full && Q.extras) constellations();
       drawSig();
       for (const p of casts) drawOne(p, p.a * Math.min(1, 2 * (1 - p.life / p.max)));
       if (rings.length) {   // a cast's ring: out from the point (in, for the Void)
@@ -542,16 +553,20 @@
       }
     }
     // Drawn on every frame of the screen, up to about 130 a second: a faster screen gets every 2nd or 3rd frame,
-    // on an even beat (144 Hz: 72 a second, 240 Hz: 120).
+    // on an even beat (144 Hz: 72 a second, 240 Hz: 120). The governor can lower that (60, 45 or 30 a second),
+    // and with nobody at the mouse it draws 30 a second at most: slow drifting light looks the same.
+    const budget = () => 1000 / (Q.idle ? Math.min(Q.fps, 30) : Q.fps);   // (idle: 30 at most, whatever the level)
     function frame(t) {
       raf = 0;
-      if (t - last < 7.5) { raf = nextFrame(frame); return; }
+      const want = budget();
+      if (t - last < Math.max(7.5, want - 4)) { raf = nextFrame(frame); return; }
       const dt = Math.min(0.05, (t - last) / 1000);
       const gap = t - last;
       stats.frames++;
-      if (gap > 34) stats.slow++;
+      if (gap > Math.max(34, want * 2.1)) stats.slow++;
       if (gap > stats.worst && gap < 1000) stats.worst = Math.round(gap);
       last = t;
+      const t0 = now();
       clock += dt;
       const field = st.field && st.full;
       if (field) step(dt);
@@ -562,6 +577,7 @@
       for (const b of bursts) { b.life += dt; b.vy += 120 * dt; b.vx *= 1 - dt * 1.4; b.x += b.vx * dt; b.y += b.vy * dt; }
       bursts = bursts.filter((b) => b.life < b.max);
       if (!field) { const keep = parts; parts = []; draw(); parts = keep; } else draw();
+      stats.cost += now() - t0;
       if (field || bursts.length) raf = nextFrame(frame);
     }
     function go() { last = now() - 16.7; if (!raf) raf = nextFrame(frame); }   // (from rest: its first frame draws)
@@ -632,14 +648,25 @@
           restart();
           break;
         case "state": st.field = !!m.field; st.full = !!m.full; restart(); break;
+        case "quality": {   // (2026-12-12) the governor: fewer particles, fewer frames, a smaller canvas, no extras
+          const dens = Math.max(0.25, Math.min(1, +m.dens || 1)), res = Math.max(0.5, Math.min(1, +m.res || 1));
+          const reseed = Math.abs(dens - Q.dens) > 0.01, resize = Math.abs(res - Q.res) > 0.01;
+          Object.assign(Q, { dens, res, fps: Math.max(20, Math.min(130, +m.fps || 130)), extras: m.extras !== false, idle: !!m.idle });
+          if (!Q.extras) shooting = null;
+          if (resize && W) size(W, H, dprWant);
+          if (reseed && W) seed();
+          if (resize || reseed) restart();
+          break;
+        }
         case "ptr": ptr.x = m.x; ptr.y = m.y; ptr.vx = m.vx; ptr.vy = m.vy; ptr.on = true; break;
         case "ptrOff": ptr.on = false; ptr.vx = ptr.vy = 0; break;
         case "burst": burst(m.x, m.y, m.o); break;
         case "cast": cast(m.x, m.y, m.k); break;
         case "sig": fireSig(m.x, m.y); break;
         case "stats": {   // (checking) how smoothly it has drawn since the last time it was asked
-          const out = { ...stats, where: typeof document === "undefined" ? "worker" : "page", running: !!raf, parts: parts.length };
-          stats.frames = stats.slow = stats.worst = 0;
+          const out = { ...stats, cost: stats.frames ? Math.round((stats.cost / stats.frames) * 100) / 100 : 0, cap: Math.round(budget() * 10) / 10,
+                        where: typeof document === "undefined" ? "worker" : "page", running: !!raf, parts: parts.length, q: { ...Q } };
+          stats.frames = stats.slow = stats.worst = 0; stats.cost = 0;
           return out;
         }
         default: break;

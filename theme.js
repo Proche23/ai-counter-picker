@@ -707,6 +707,7 @@
     }
     function theme(id) {
       if (!cv) return;
+      gov?.quiet(3000);
       post({ t: "theme", id, cols: colours() });
       last = "";
       restart();
@@ -729,9 +730,100 @@
       if (worker) return new Promise((res) => { worker.addEventListener("message", (e) => res(e.data), { once: true }); worker.postMessage({ t: "stats" }); });
       return Promise.resolve(send ? send({ t: "stats" }) : null);
     }
-    return { theme, restart, start, burst, cast, sig, stats };
+    function quality(q) { if (cv) post({ t: "quality", ...q }); }   // (the governor's settings for the field)
+    const running = () => !!cv && partsOn && fieldOn() && fxMode() === "full";
+    return { theme, restart, start, burst, cast, sig, stats, quality, running };
   })();
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ambient.start); else ambient.start();
+
+  // ------------------------------------------------------- the effects governor (2026-12-12)
+  // Full effects, as smooth as this machine allows them, on as little as it can. Every 3 seconds while the
+  // particles move it asks how they drew (their thread's frame gaps and how long a frame took to draw) and counts
+  // the page's own frames that took over 100 ms. Two struggling looks in a row step the effects down a level; half
+  // a minute of smooth going steps them back up (a level that struggled waits 90 seconds first, 5 minutes if it struggled twice). The
+  // level stays on this device, so the next visit starts where it settled. With no mouse or keys for 10 seconds
+  // the particles draw 30 frames a second at most (slow drifting light looks the same), and on a laptop's battery it stays at
+  // Smooth or below (Balanced under 30%). Levels: 3 Max (every frame, up to 130 a second), 2 Smooth (60), 1
+  // Balanced (45, fewer particles, the decorative loops rest: style.css), 0 Light (30, few particles, no extras,
+  // every loop plays once). What says something (your turn, the clock, the queue) always moves.
+  const gov = (() => {
+    const KEY = "acp-fxq", LEVELS = [
+      { name: "Light", dens: 0.4, fps: 30, res: 0.6, extras: false },
+      { name: "Balanced", dens: 0.65, fps: 45, res: 0.8, extras: true },
+      { name: "Smooth", dens: 0.85, fps: 60, res: 1, extras: true },
+      { name: "Max", dens: 1, fps: 130, res: 1, extras: true },
+    ];
+    const clamp = (x) => Math.max(0, Math.min(3, x | 0));
+    const saved = readLS(KEY);
+    // a first visit: a small machine (4 threads or fewer, 4 GB or less) or "save data" starts a level or two down
+    const cores = navigator.hardwareConcurrency || 8, mem = navigator.deviceMemory || 8;
+    let lvl = saved != null && /^[0-3]$/.test(saved) ? +saved : navigator.connection?.saveData ? 1 : cores <= 4 || mem <= 4 ? 2 : 3;
+    let bad = 0, good = 0, longs = 0, quietTill = performance.now() + 5000, idle = false, lastIn = performance.now(), cap = 3, forced = null;
+    const failed = {};   // level -> [when it last struggled, how often]: tried again after 90 s, after 5 minutes once it struggled twice
+    const top = () => (forced != null ? forced : Math.min(cap, 3));
+    function send() {
+      const L = LEVELS[lvl];
+      root.dataset.fxq = String(lvl);
+      ambient.quality({ dens: L.dens, fps: L.fps, res: L.res, extras: L.extras, idle });
+      paintFx();
+    }
+    function set(n, why) {
+      n = clamp(n);
+      if (n === lvl) return;
+      lvl = n; bad = good = 0;
+      writeLS(KEY, String(lvl));
+      quiet(4000);
+      send();
+      if (why) gov.last = why;
+    }
+    function quiet(ms) { quietTill = Math.max(quietTill, performance.now() + ms); }   // (a theme switch, a resize: not the machine)
+    try {   // the page's own long frames (Chrome: long-animation-frame; else long tasks)
+      const type = PerformanceObserver.supportedEntryTypes?.includes("long-animation-frame") ? "long-animation-frame" : "longtask";
+      new PerformanceObserver((list) => {
+        if (document.hidden || performance.now() < quietTill) return;
+        for (const e of list.getEntries()) if (e.duration >= 100) longs++;
+      }).observe({ type, buffered: false });
+    } catch (e) { /* (no observer: the particles' own numbers still count) */ }
+    async function look() {
+      const t = performance.now();
+      if (!idle && t - lastIn > 10000) { idle = true; send(); }
+      if (forced != null) { if (lvl !== forced) set(forced); return; }
+      if (lvl > top()) set(top(), "battery");
+      if (!ambient.running() || document.hidden) { longs = 0; return; }
+      const st = await ambient.stats().catch(() => null);
+      const n = longs; longs = 0;
+      if (!st || t < quietTill) return;
+      const share = st.frames ? st.slow / st.frames : 0;
+      const struggling = (st.frames >= 20 && (share > 0.12 || st.cost > 6)) || n >= 2;
+      gov.seen = { frames: st.frames, slow: st.slow, cost: st.cost, longs: n, level: lvl, idle };
+      if (struggling) {
+        good = 0;
+        if (++bad >= 2 && lvl > 0) { failed[lvl] = [t, (failed[lvl]?.[1] || 0) + 1]; set(lvl - 1, share > 0.12 ? "particle frames late" : st.cost > 6 ? "slow drawing" : "page frames late"); }
+      } else {
+        bad = 0;
+        const next = lvl + 1;
+        if (++good >= 10 && next <= top() && !(failed[next] && t - failed[next][0] < (failed[next][1] >= 2 ? 300000 : 90000))) set(next, "smooth for 30 s");
+      }
+    }
+    const wake = () => {
+      lastIn = performance.now();
+      if (idle) { idle = false; send(); }
+    };
+    for (const ev of ["pointermove", "pointerdown", "keydown", "wheel"]) addEventListener(ev, wake, { passive: true, capture: true });
+    addEventListener("resize", () => quiet(3000));
+    document.addEventListener("visibilitychange", () => quiet(3000));
+    navigator.getBattery?.().then((b) => {   // (a laptop on its battery: Smooth at most, Balanced under 30%)
+      const f = () => { cap = b.charging ? 3 : b.level < 0.3 ? 1 : 2; };
+      f();
+      b.addEventListener("chargingchange", f);
+      b.addEventListener("levelchange", f);
+    }).catch(() => {});
+    setInterval(look, 3000);
+    const gov = { level: () => lvl, name: () => LEVELS[lvl].name, info: () => ({ level: lvl, ...LEVELS[lvl], idle, cap: top() }),
+                  force: (n) => { forced = n == null ? null : clamp(n); if (forced != null) set(forced, "set"); }, quiet, send, seen: null, last: "" };
+    return gov;
+  })();
+  const startField = () => { ambient.start(); gov.send(); };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startField); else startField();
   root.classList.toggle("fx-calm", fxMode() === "calm");
   root.classList.toggle("fx-full", fxMode() !== "calm");
 
@@ -762,6 +854,11 @@
         : "Following Windows: its animation effects are on, so every animation plays.")
       : fxPref === "full" ? "Every animation plays: the lock-in, the win meter, the draft-complete reveal and the region's particles, which part around your pointer. Click any empty space to cast your region's magic."
         : "Calm: nothing moves across the page; changes fade in place.";
+    const q = fx.querySelector(".th-fx-q");
+    if (q && typeof gov !== "undefined") {
+      const L = gov.info();
+      q.textContent = fxMode() === "calm" ? "" : `Smoothness: ${L.name} (${L.fps >= 130 ? "every frame" : `${L.fps} frames a second`}, ${Math.round(L.dens * 100)}% of the particles), tuned to this device by itself${L.idle ? "; resting while you're away" : ""}.`;
+    }
   }
   function openPicker() {
     if (!box) {
@@ -785,6 +882,7 @@
           </div>
           <label class="chk"><input type="checkbox" id="thParticles"> Region particles</label>
           <p class="th-fx-note" aria-live="polite"></p>
+          <p class="th-fx-note th-fx-q"></p>
         </div></div>`;
       document.body.appendChild(box);
       box.addEventListener("click", (e) => {
@@ -827,5 +925,6 @@
   window.ACPTheme = { THEMES, apply, fromServer, openPicker, current: () => current, crest, nextArt, spark };
   // effects for the pages: is everything allowed to move, light thrown from a point, your game running
   window.ACPFx = { full: () => fxMode() === "full", mode: () => fxPref, set: setFx, particles: setParticles,
-    burst: (x, y, o) => ambient.burst(x, y, o), cast: (x, y, k) => ambient.cast(x, y, k), sig: (x, y) => ambient.sig(x, y), fieldStats: () => ambient.stats(), setInGame };
+    burst: (x, y, o) => ambient.burst(x, y, o), cast: (x, y, k) => ambient.cast(x, y, k), sig: (x, y) => ambient.sig(x, y), fieldStats: () => ambient.stats(), setInGame,
+    quality: () => gov.info(), governor: gov };
 })();
