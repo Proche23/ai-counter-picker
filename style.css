@@ -381,6 +381,14 @@ body.solo .pro-only, body:not(.solo) .solo-only { display: none !important; }
 .pool .chip.off { opacity: .38; text-decoration: line-through; }
 .pool .chip .n { color: var(--text-dim); font-weight: 400; }
 .pool-note { margin: 8px 0 0; color: var(--text-dim); font-size: 12.5px; }
+/* the draft moment (2026-12-13): what this point of the draft is about, above the suggestions */
+.moment { margin: 0 0 10px; padding: 8px 11px; border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: var(--radius); background: rgba(0, 0, 0, .18); font-size: 12.5px; line-height: 1.45; color: var(--text-dim); }
+.moment .mo-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; color: var(--text); }
+.moment .mo-kind { font-family: Cinzel, serif; font-weight: 700; letter-spacing: 1px; color: var(--gold); white-space: nowrap; }
+.moment .mo-bits { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 5px; }
+.moment .mo-bits b, .moment .mo-look b { color: var(--text); font-weight: 600; }
+.moment .mo-look { margin-top: 4px; }
+.rec .sq.off { color: var(--red); border: 1px solid currentColor; margin-left: 3px; }   /* not a pick teams make here (Engine.playbook) */
 .pool-note b { color: var(--gold-hi); font-weight: 600; }
 .start-card {
   border: 1px solid var(--edge-hi); border-radius: var(--radius); padding: 18px 18px 16px; margin-bottom: 12px; text-align: center;

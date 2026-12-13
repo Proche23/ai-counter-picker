@@ -1468,6 +1468,9 @@ function renderRecs() {
     };
   }
   $("#poolNote").innerHTML = S.loaded ? "" : soloNote();
+  const mo = S.loaded ? "" : momentHTML();
+  $("#moment").hidden = !mo;
+  if (mo) morph($("#moment"), mo);
   if (!RES.next || S.loaded) { title.textContent = ""; morph(box, ""); return; }   // loading screen: no turn-by-turn advice
   const side = SIDE[RES.next.side];
   if (RES.next.action === "ban") {
@@ -1496,9 +1499,11 @@ function renderRecs() {
       const hov = r.champ === hv ? `<span class="hov" title="You're hovering this champion in the client">HOVER</span>` : "";
       const ban = canBan ? `<button class="mini ban-it" data-ban="${esc(r.champ)}" title="${esc(r.champ)} is banned in your game: take it out of the suggestions">⊘</button>` : "";
       const sq = r.evidence.solo ? `<span class="sq" title="Few pro games as ${ROLE_NAME[r.role]} (${r.evidence.games || 0}), so solo queue games help rate it: ${pct(r.evidence.solo.wr)} win rate in ${r.evidence.solo.games.toLocaleString()} high-elo solo queue games. Pro records are untouched.">SOLO Q</span>` : "";
+      const pbw = r.evidence.playbook?.why || [];
+      const off = pbw.length ? `<span class="sq off" title="${esc(`Not a pick teams make here: ${pbw.join("; ")} (${signed(r.components.playbook)} rating)`)}">OFF-PLAN</span>` : "";
       const t2 = r.evidence.minor ? `<span class="sq t2" title="Few pro games as ${ROLE_NAME[r.role]} (${r.evidence.games || 0}), so tier-2 league games count a little: ${pct(r.evidence.minor.wr)} win rate in ${r.evidence.minor.games.toLocaleString()} games (${r.evidence.minor.leagues.map(([l, n]) => `${esc(l)} ${n}`).join(", ")}). They weigh much less than pro games, and pro records are untouched.">TIER 2</span>` : "";
       return `<div class="rec ${i === 0 ? "top" : ""} ${hov ? "hovered" : ""}" data-name="${esc(r.champ)}" data-role="${r.role}">${ban}
-        ${img(champImg(r.champ), r.champ)}<div><div class="rname">${esc(r.champ)} ${pro}${sq}${t2}${hov}${seriesTag(r)}</div>
+        ${img(champImg(r.champ), r.champ)}<div><div class="rname">${esc(r.champ)} ${pro}${sq}${t2}${off}${hov}${seriesTag(r)}</div>
         <div class="rrole">${ROLE_NAME[r.role]}${ladderNote(r.evidence)}${synTag(r)}</div>
         <div class="rscore"${r.series_total != null && S.mode === "series" ? ` title="${esc(`${r.rating.toFixed(1)} for this game, ${signed(r.series.later)} for the later games`)}"` : ""}>${(r.series_total != null && S.mode === "series" ? 50 + r.series_total : r.rating).toFixed(1)} <span class="rdelta ${d >= 0 ? "pos" : "neg"}">${signed(d)}% win</span></div></div></div>`;
     }).join(""));
@@ -1644,6 +1649,9 @@ function reasonsHTML(rec) {
   const cnt = ev.rank ? [] : rec.counters.filter((c) => c[0] >= 0.02 && c[3] >= 3 && recordWin(c[2])).slice(0, 2);
   if (cnt.length) out.push(["Counters", cnt.map((c) => `${c[2]} vs ${esc(c[1])}`).join(", ")]);
   if (rec.fit_notes.length) out.push(["Comp", esc(rec.fit_notes.join("; "))]);
+  if (Math.abs(k.plan || 0) >= 0.3) out.push(["Plan vs plan", `${k.plan > 0 ? "moves your plan toward what has beaten theirs" : "moves your plan toward what has lost to theirs"} in pro games (${signed(k.plan)})`]);
+  if ((k.counter || 0) >= 0.3 && ev.lane) out.push(["Counter-pick", `beats ${esc(ev.lane.opp)} in lane, which counts extra this late in the draft`]);
+  if (ev.playbook?.why?.length) out.push(["Off-plan", `${esc(ev.playbook.why.join("; "))} (${signed(k.playbook)})`]);
   if (ev.blind_share != null) {
     if (ev.blind_share >= 0.6) out.push(["Draft", `safe blind pick (${pct(ev.blind_share)} of pro picks came before the enemy laner)`]);
     else if (ev.blind_share <= 0.35) out.push(["Draft", `usually a counter-pick (${pct(ev.blind_share)} blind)`]);
@@ -1652,6 +1660,26 @@ function reasonsHTML(rec) {
   if (k.denial >= 0.5) out.push(["Denial", "also one of the enemy's best picks"]);
   if (ev.comfort) out.push(["Comfort", ev.comfort.games >= 0.05 ? `${esc(ev.comfort.player)}: ${ev.comfort.record} on it` : `not in ${esc(ev.comfort.player)}'s pro pool`]);
   return `<div class="kv">${out.map(([a, b]) => `<b>${a}</b><div>${b}</div>`).join("")}</div>`;
+}
+
+function momentHTML() {   // the draft moment (Engine.moment): what this point of the draft is about
+  const mo = RES?.moment;
+  if (!mo || RES.complete || RES.next?.action !== "pick") return "";
+  const enemyTurn = RES.perspective === "enemy" || RES.solo_turn === "enemy";
+  const whose = enemyTurn ? `${SIDE[RES.acting]}'s` : "Your", theirs = enemyTurn ? "Your" : "Their";
+  const p = mo.plan, e = mo.enemy_plan, b = mo.bot, lo = mo.lane_opp, bits = [];
+  if (p) bits.push(`<span><b>${whose} plan:</b> ${esc(p.label)}${p.clear ? "" : " (leaning)"}${b ? ` · bot lane ${b.champs.map(esc).join(" + ")}: ${esc(b.label.toLowerCase())}` : ""}</span>`);
+  if (mo.needs?.length) bits.push(`<span><b>Still needs:</b> ${mo.needs.map(esc).join(", ")}</span>`);
+  if (e) {
+    const ans = mo.answer, weak = mo.weak;
+    const vs = ans ? (p && ans.id === p.id ? " · that's the plan that has done best against it" : ` · ${esc(ans.label.toLowerCase())} has done best against it`) : "";
+    const bad = weak && p && weak.id === p.id ? " · careful: that's the plan that has done worst against it" : "";
+    bits.push(`<span title="From 13,492 pro games: how each plan did against each other one, beyond what the win model expected"><b>${theirs} plan:</b> ${esc(e.label)}${vs}${bad}</span>`);
+  }
+  if (lo) bits.push(`<span><b>Counter:</b> ${esc(lo.champ)} is already locked in this lane</span>`);
+  return `<div class="mo-head"><span class="mo-kind">${esc(mo.title)}</span><span>${esc(mo.idea)}</span></div>
+    ${bits.length ? `<div class="mo-bits">${bits.join("")}</div>` : ""}
+    ${p ? `<div class="mo-look"><b>Look for</b> ${esc(p.look_for)}. <b>Avoid</b> ${esc(p.avoid)}.</div>` : ""}`;
 }
 
 function whyHTML() {
