@@ -2733,7 +2733,7 @@ const blockedBy = (n, d, ids) => (d?.more?.excl?.[n] || []).some((x) => ids.has(
 //   went into the slot the game doesn't list (a sale raises your gold, so it never counts);
 // - you said so: the boots check (bottom right of the helper's window, or the button here) flips what it shows.
 // Move speed alone no longer counts (2.7 did: it read "bought" with no boots); it's only a hint on the check.
-const BS = { key: "", t: 0, id: null, t1: false, how: "", at: null, start: 0, prev: null, set: "", cmd: -1, hint: null };
+const BS = { key: "", t: 0, id: null, t1: false, how: "", at: null, start: 0, prev: null, set: "", cmd: -1, hint: null, pend: null, maybe: null };
 function bootsSave() {
   try { localStorage.setItem("acpBoots", JSON.stringify({ key: BS.key, start: BS.start, id: BS.id, t1: BS.t1, how: BS.how, at: BS.at, set: BS.set })); } catch { /* (no storage) */ }
 }
@@ -2744,7 +2744,7 @@ function bootsFlip(to) {   // the boots check: "yes" or "no" for the rest of thi
 function withSeenBoots(d, player, time) {
   const key = `${player.champ}|${player.side}`, t = time || 0, start = Math.round(Date.now() / 1000 - t);
   if (key !== BS.key || t < BS.t - 30) {   // (another champion, or a new game: what this game's page saw before a reload)
-    Object.assign(BS, { key, id: null, t1: false, how: "", at: null, start, prev: null, set: "", hint: null });
+    Object.assign(BS, { key, id: null, t1: false, how: "", at: null, start, prev: null, set: "", hint: null, pend: null, maybe: null });
     try {
       const k = JSON.parse(localStorage.getItem("acpBoots") || "null");
       if (k && k.key === key && Math.abs(k.start - start) < 180) {
@@ -2766,20 +2766,39 @@ function withSeenBoots(d, player, time) {
   if (listed) Object.assign(BS, { id: listed, how: "slot", at: BS.id === listed && BS.at != null ? BS.at : Math.round(t) });
   else if (BS.how === "slot") BS.how = "seen";   // (seen in your slots, gone from the list since: the role-quest slot)
   if (items.includes("1001")) BS.t1 = false;   // (the basic Boots in your slots: none in the hidden slot)
+  // Gold that went nowhere listed, at a boots price, is only a lead (2026-12-13: a Veigar's Hextech Alternator, 1,100
+  // like Sorcerer's Shoes, read as boots). It counts only when your move speed jumps by a pair's worth at that
+  // buy (+45, or +20 from the basic Boots; you're in the shop, nothing slows you) and the item doesn't turn up in
+  // your listed slots a moment later (the game can list a buy a read late). Unproven, the check says so and asks.
+  const ms = typeof player.ms_extra === "number" ? player.ms_extra : null;
+  if (BS.pend && !BS.id) {
+    const q = BS.pend;
+    if (player.inv - q.inv0 >= q.spent - 40) BS.pend = null;   // (it was listed after all: not boots)
+    else {
+      if (ms != null && q.ms0 != null) q.lift = Math.max(q.lift, ms - q.ms0);
+      if (t - q.t >= 4 || t < q.t) {
+        if (q.lift >= q.need) {
+          if (q.basic) BS.t1 = true; else Object.assign(BS, { id: q.id, how: "bought", at: Math.round(q.t), t1: false, maybe: null });
+        } else if (!q.basic) BS.maybe = { id: q.id, at: Math.round(q.t) };
+        BS.pend = null;
+      }
+    }
+  }
   if (typeof player.gold === "number" && typeof player.inv === "number") {
     const p = BS.prev, dt = p ? t - p.t : 0;
-    if (p && dt > 0 && dt <= 8 && p.gold - player.gold > 0) {
+    if (p && dt > 0 && dt <= 8 && p.gold - player.gold > 0 && !BS.pend) {
       const spent = (p.gold - player.gold) - (player.inv - p.inv), slack = 15 + 4 * dt;   // (gold that went nowhere listed)
       const price = d?.boots_gold || {}, near = (v) => v > 0 && spent >= v - slack && spent <= v + 10;
       if (!BS.id && spent > 150) {
         const cut = BS.t1 ? (price["1001"] || 300) : 0, mine = String(META?.items?.[d.boots_item] || "");
         const fits = [...boots].filter((x) => price[x] && near(price[x] - cut))
           .sort((x, y) => (y === mine) - (x === mine) || Math.abs(price[x] - cut - spent) - Math.abs(price[y] - cut - spent));
-        if (fits.length) Object.assign(BS, { id: fits[0], how: "bought", at: Math.round(t), t1: false });
-        else if (!BS.t1 && near(price["1001"] || 300)) BS.t1 = true;
+        const ms0 = p.ms ?? null, lift = ms != null && ms0 != null ? ms - ms0 : -99;
+        if (fits.length) BS.pend = { id: fits[0], t, spent, inv0: p.inv, ms0, lift, need: BS.t1 ? 12 : 30, basic: false };
+        else if (!BS.t1 && near(price["1001"] || 300)) BS.pend = { id: "1001", t, spent, inv0: p.inv, ms0, lift, need: 15, basic: true };
       }
     }
-    BS.prev = { t, gold: player.gold, inv: player.inv };
+    BS.prev = { t, gold: player.gold, inv: player.inv, ms };
   }
   BS.hint = !BS.id && typeof player.ms_extra === "number" && player.ms_extra >= 38 ? Math.round(player.ms_extra) : null;
   if (JSON.stringify([BS.id, BS.t1, BS.how]) !== before) bootsSave();
@@ -2790,7 +2809,7 @@ function withSeenBoots(d, player, time) {
   if (set === "no") all = items.filter((x) => !boots.has(x));
   else if (has && id && !items.includes(id)) all = [...items, id];
   const apart = d?.role === "BOT" || (has && id && (!items.includes(id) || String(player.role_item) === id));
-  const check = { has, id: has ? id : null, how: set ? "set" : has ? BS.how : BS.t1 ? "basic" : "none", at: BS.at, hint: BS.hint };
+  const check = { has, id: has ? id : null, how: set ? "set" : has ? BS.how : BS.t1 ? "basic" : BS.maybe ? "maybe" : "none", at: has ? BS.at : BS.maybe?.at ?? null, hint: BS.hint };
   return { ...player, items: all, bootsApart: !!apart, boots: check };
 }
 // What the boots check says (the helper's window and the build panel): owned or not, and how it knows
@@ -2800,6 +2819,7 @@ function bootsWords(c) {
   if (c.how === "set") return c.has ? "Boots: yes (set by you)" : "No boots (set by you)";
   if (c.has) return c.how === "slot" ? "Boots: in your item slots" : c.how === "bought" ? `Boots: role-quest slot (bought${at})` : `Boots: role-quest slot (seen${at})`;
   if (c.how === "basic") return "Basic Boots only (role-quest slot)";
+  if (c.how === "maybe") return `No boots seen (a boots-priced buy${at} didn't change your speed: click if they're boots)`;
   return c.hint ? `No boots seen (speed +${c.hint}: click if you have them)` : "No boots seen";
 }
 function freeSlots(d, player) {   // of your six item slots, the ones without a finished item (legendary, or boots there)
