@@ -294,6 +294,7 @@
     current = t.id;
     resetArt();
     ambient.theme(t.id);
+    sparkSoon();   // (this region's click sparks, made ready while the page is idle)
     document.querySelectorAll("[data-theme-btn]").forEach(paintButton);
     document.querySelectorAll(".th-tile").forEach((el) => el.classList.toggle("on", el.dataset.theme === t.id));
     document.dispatchEvent(new CustomEvent("acp-theme", { detail: { id: t.id } }));   // (music.js follows)
@@ -416,44 +417,84 @@
         return [{ transform: T(cx * 4, cy * 4, r0, 1), opacity: 1 }, { transform: T(cx * R, cy * R, r0 + (s.orient ? 0 : spin), 0.35), opacity: 0 }];
     }
   }
-  function spark(x, y, tone = "") {
-    if (!document.body) return;
-    const s = SIG[current] || SIG.hextech;
-    const col = (k, a = 1) => (tone === "red" ? `rgba(${RED[k]}, ${a})` : COL(tone === "teal" ? SWAP[k] : k, a));
+  // (2026-12-14) A click never waits for its spark: the sparks are built once per region, ahead of time (a few
+  // kept ready, hidden), and a click only moves one to the pointer and starts its animations on the next frame,
+  // after the click itself has been handled. Nothing is added to or taken from the page, so a click costs the
+  // page no new layout; each spark is boxed off (contain) so its moving parts never touch the rest of the page.
+  const SPARK_POOL = 4;
+  let sparks = [], sparksFor = "", sparkRaf = 0, sparkWant = null;
+  function sparkBuild(s) {
     const box = document.createElement("span");
     box.className = "sig";
+    box.hidden = true;
     box.setAttribute("aria-hidden", "true");
-    box.style.left = `${x}px`;
-    box.style.top = `${y}px`;
     const flash = document.createElement("b");
     flash.className = "sig-flash";
-    flash.style.background = `radial-gradient(circle, ${col(s.glow, 0.55)}, ${col(s.glow, 0)} 68%)`;
     box.append(flash);
     const rings = [];
     for (let k = 0; k < (s.rings || 1); k++) {
       const ring = document.createElement("b");
       ring.className = "sig-ring";
-      ring.style.background = col(s.ringCol || "accent", 0.95);
       box.append(ring);
       rings.push(ring);
     }
     const bits = [];
     for (let i = 0; i < s.n; i++) {
       const b = document.createElement("i"), k = 1 + rand(-1, 1) * (s.vary || 0);
-      const w = s.size[0] * k, h = s.size[1] * k, c = s.cols[i % s.cols.length];
+      const w = s.size[0] * k, h = s.size[1] * k;
       b.style.cssText = `width:${w.toFixed(1)}px;height:${h.toFixed(1)}px;margin:${(-h / 2).toFixed(1)}px 0 0 ${(-w / 2).toFixed(1)}px`;
-      if (s.bit === "soft") { b.className = "soft"; b.style.background = `radial-gradient(circle, ${col(c, 0.95)}, ${col(c, 0)} 70%)`; }
-      else { b.style.background = col(c, 1); b.style.setProperty("--m", BIT_URL[s.bit]); }
+      if (s.bit === "soft") b.className = "soft";
+      else b.style.setProperty("--m", BIT_URL[s.bit]);
       box.append(b);
       bits.push(b);
     }
     document.body.appendChild(box);
-    flash.animate([{ transform: "scale(.3)", opacity: 0.9 }, { transform: "scale(1.3)", opacity: 0 }], { duration: 360, easing: EASE_OUT, fill: "forwards" });
-    rings.forEach((r, k) => r.animate(ringFrames(s), { duration: s.ring === "in" ? 560 : 620, delay: k * 140, easing: EASE_OUT, fill: "both" }));
-    bits.forEach((b, i) => b.animate(bitFrames(s, i), { duration: rand(...({ rise: [700, 1000], fall: [760, 1000], drift: [700, 950], in: [480, 640] }[s.move] || [560, 820])),
-      easing: s.move === "fall" ? "linear" : EASE_OUT, fill: "forwards" }));
-    setTimeout(() => box.remove(), 1200);
+    return { box, flash, rings, bits, anims: [], tone: null, until: 0 };
   }
+  function sparkReady() {   // (this region's sparks, built if they aren't yet)
+    if (sparksFor !== current || !sparks.every((k) => k.box.isConnected)) {
+      for (const k of sparks) k.box.remove();
+      const s = SIG[current] || SIG.hextech;
+      sparks = Array.from({ length: SPARK_POOL }, () => sparkBuild(s));
+      sparksFor = current;
+    }
+    return sparks;
+  }
+  function sparkPaint(k, s, tone) {   // its colours (only when the tone changes: a red button after a gold one)
+    if (k.tone === tone) return;
+    k.tone = tone;
+    const col = (c, a = 1) => (tone === "red" ? `rgba(${RED[c]}, ${a})` : COL(tone === "teal" ? SWAP[c] : c, a));
+    k.flash.style.background = `radial-gradient(circle, ${col(s.glow, 0.55)}, ${col(s.glow, 0)} 68%)`;
+    for (const r of k.rings) r.style.background = col(s.ringCol || "accent", 0.95);
+    k.bits.forEach((b, i) => {
+      const c = s.cols[i % s.cols.length];
+      b.style.background = s.bit === "soft" ? `radial-gradient(circle, ${col(c, 0.95)}, ${col(c, 0)} 70%)` : col(c, 1);
+    });
+  }
+  function sparkFire({ x, y, tone }) {
+    sparkRaf = 0;
+    const s = SIG[current] || SIG.hextech, list = sparkReady(), now = performance.now();
+    const k = list.find((q) => q.until <= now) || list.reduce((a, b) => (a.until < b.until ? a : b));   // (all busy: the oldest)
+    for (const an of k.anims) an.cancel();
+    sparkPaint(k, s, tone);
+    k.box.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    k.box.hidden = false;
+    const A = [k.flash.animate([{ transform: "scale(.3)", opacity: 0.9 }, { transform: "scale(1.3)", opacity: 0 }], { duration: 340, easing: EASE_OUT, fill: "forwards" })];
+    k.rings.forEach((r, j) => A.push(r.animate(ringFrames(s), { duration: s.ring === "in" ? 540 : 600, delay: j * 130, easing: EASE_OUT, fill: "both" })));
+    const span = { rise: [680, 960], fall: [740, 980], drift: [680, 920], in: [460, 620] }[s.move] || [540, 800];
+    k.bits.forEach((b, i) => A.push(b.animate(bitFrames(s, i), { duration: rand(...span), easing: s.move === "fall" ? "linear" : EASE_OUT, fill: "forwards" })));
+    k.anims = A;
+    k.until = now + 1050;
+    const mine = A;
+    setTimeout(() => { if (k.anims === mine) { k.box.hidden = true; for (const an of mine) an.cancel(); k.anims = []; } }, 1080);
+  }
+  function spark(x, y, tone = "") {
+    if (!document.body) return;
+    sparkWant = { x, y, tone };   // (two clicks in one frame: one spark, at the last)
+    if (!sparkRaf) sparkRaf = requestAnimationFrame(() => sparkFire(sparkWant));
+  }
+  // (built while the page is idle after a region is chosen, so even the first click finds them ready)
+  const sparkSoon = () => (window.requestIdleCallback || ((f) => setTimeout(f, 300)))(() => { if (document.body && fxMode() === "full") sparkReady(); }, { timeout: 2000 });
   // A region picked in the picker: its crest, name and motto, large in the middle of the screen for a moment
   // (with Calm effects it only fades). Nothing can be clicked on it, and it never waits for anything.
   let announced = null;

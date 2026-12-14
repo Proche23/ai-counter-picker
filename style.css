@@ -1054,7 +1054,8 @@ ul.tested li { margin: 4px 0; }
 /* the region's own click (theme.js draws it, in its shape and motion): a ring in the region's shape (--sig-ring:
    a hexagon, a cog, a snowflake, a sun, a ripple...), a soft flash, and bits (each one's shape in --m, or a
    round glow) thrown off the region's way. Only transform and opacity move. */
-.sig { position: fixed; z-index: 1000; width: 0; height: 0; pointer-events: none; }
+.sig { position: fixed; left: 0; top: 0; z-index: 1000; width: 0; height: 0; pointer-events: none; contain: layout style; }
+.sig[hidden] { display: none; }   /* (theme.js keeps a few ready, hidden, and moves one to each click) */
 .sig > b, .sig > i { position: absolute; left: 0; top: 0; display: block; pointer-events: none; will-change: transform, opacity; }
 .sig-flash { width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; }
 .sig-ring { width: 48px; height: 48px; margin: -24px 0 0 -24px;

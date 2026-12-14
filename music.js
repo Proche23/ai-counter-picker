@@ -491,6 +491,169 @@
     const sc = SCALES[song.sc], n = sc.length, o = Math.floor(deg / n), i = ((deg % n) + n) % n;
     return song.root + 12 * (o + oct) + sc[i];
   };
+  // ---------------------------------------------------------------------------------- the symphonies
+  // (2026-12-14) A symphony for each region, first in its list: one piece in ten movements built on two themes,
+  // the region's own (its film cue's) and a second, lyrical one. Prelude: the place, and a far-off hint of the
+  // theme. The theme, sung by one voice with a cello (or the region's own low voice) answering it underneath; then
+  // the strings in octaves over the drums. The second theme in a new key, a descant floating over it. The
+  // development, in another key: the theme broken into its first bars, called by the winds and answered by the
+  // brass, then driven through every chord by the low brass while the strings throw the second theme's opening
+  // back, and the storm gathers (a timpani roll, the band holds its breath). The reprise: everyone on the theme
+  // at home, the horns in thirds and the violins' descant over it; then all of it lifted a key higher. The second
+  // theme remembered by one voice, and a coda that slows to its last chord.
+  // Each region's instruments: solo and solo2 (the two themes' voices), call and resp (the development's winds
+  // and brass), hero (the reprise), low and high (the countermelody and the descant), ost (its own pattern).
+  const arrange = (segs) => {   // [[theme, from bar, bars, to bar, degrees up]] -> one 8-bar theme, rests between
+    const at = new Map();
+    for (const [mel, from, n, to, up = 0] of segs) {
+      const m = parseMel(mel);
+      for (const [pos, [deg, len]] of m.at) {
+        if (pos < from * 8 || pos >= (from + n) * 8) continue;
+        const p0 = pos - from * 8 + to * 8;
+        at.set(p0, [deg + up, Math.min(len, (to + n) * 8 - p0)]);
+      }
+    }
+    const out = [];
+    let pos = 0;
+    for (const p0 of [...at.keys()].sort((a, b) => a - b)) {
+      if (p0 > pos) out.push(`r:${p0 - pos}`);
+      const [d, len] = at.get(p0);
+      out.push(`${d}:${len}`);
+      pos = p0 + len;
+    }
+    if (pos < 64) out.push(`r:${64 - pos}`);
+    return out.join(" ");
+  };
+  // each symphony as loud as the region's other songs (measured: weighted level over four movements against its film cue's)
+  const SYM_LVL = { hextech: 3.5, piltover: 3.1, zaun: 3.7, noxus: 2.2, demacia: 4, freljord: 2.9, ionia: 3.7, shurima: 3.3, targon: 3.6,
+    shadowisles: 2.9, bilgewater: 3.2, bandle: 3.4, ixtal: 2.6, void: 3.5 };
+  const SYM = (id, o) => {
+    const A = CINEMATIC[id].parts.find((p) => p.k === "theme").mel, B = o.B, pr = o.prog, up = o.up ?? 2, sh = (k) => pr[k] - pr[0];
+    const ctr = o.low || "cello", desc = o.high || "violin";
+    return { n: o.n, lvl: SYM_LVL[id] ?? 3, bpm: o.bpm, steps: 8, sc: o.sc, root: o.root, prog: pr, bars: 2, verb: o.verb ?? 0.5,
+      form: [0, 1, 2, 1, 2, 2, 3, 3, 1, 0], keys: [0, 0, 0, 5, -2, 1, 0, up, up, up], once: true, rit: true, big: true, breath: 2,
+      tex: o.tex, ex: o.ex, sec: [1.6, 1.22, 1.06, 1.26], sym: true,
+      mv: ["I. Prelude: first sight", "II. The theme, one voice", "III. The theme: the strings rise", "IV. The second theme",
+        "V. Development: call and answer", "VI. Development: the storm gathers", "VII. Reprise: everyone", "VIII. Reprise, a key higher",
+        "IX. The second theme, remembered", "X. Coda"],
+      parts: [
+        { k: "pad", i: o.pad || "strings", o: -1, v: 0.62, at: 0, voice: "full" },
+        { k: "drone", i: "contrabass", o: -2, v: 0.7, in: [0, 1, 3, 8, 9] },
+        { k: "ost", i: o.ostI || "harp", o: o.oo ?? 0, p: o.ost || "0123.21.", v: 0.45, in: [0, 1, 3, 8, 9] },
+        { k: "perc", i: "taiko", m: 41, p: "x...............", v: 0.55, in: [0, 9] },
+        { k: "theme", i: o.solo2, o: o.s2o ?? 1, mel: arrange([[A, 0, 2, 2, sh(1)], [A, 0, 2, 6, sh(3)]]), v: 0.7, in: [0] },
+        // the theme, one voice, the low strings answering; then the strings in octaves
+        { k: "theme", i: o.solo, o: o.so ?? 0, mel: A, v: 1, in: [1], orn: o.orn, op: 0.35 },
+        { k: "counter", i: ctr, v: 0.55, in: [1, 2, 8] },
+        { k: "theme", i: "strings", o: o.to ?? 1, dbl: true, mel: A, v: 0.85, in: [2] },
+        { k: "ost", i: "trem", o: 0, p: o.drive || "01210121", v: 0.48, in: [2, 5, 6, 7], len: 0.8 },
+        { k: "bass", i: "cello", o: -2, p: o.bass || "x.x.x.xx", v: 0.8, in: [2, 4, 5, 6, 7] },
+        { k: "perc", i: "taiko", m: 45, p: o.drums || "x..x..x.x.x.x...", v: 0.9, in: [2, 5, 6, 7] },
+        { k: "perc", i: "timp", tune: true, o: -2, p: "x...x...", v: 0.7, in: [2, 6, 7] },
+        // the second theme, a descant over it
+        { k: "theme", i: o.solo2, o: o.s2o ?? 1, mel: B, v: 0.95, in: [3, 8], orn: o.orn2, op: 0.3 },
+        { k: "counter", i: desc, v: 0.42, above: true, in: [3] },
+        { k: "pad", i: "oohs", o: 0, v: 0.45, in: [3, 5, 8] },
+        // development: the winds call with the theme's opening, the brass answer
+        { k: "theme", i: o.call || "clarinet", o: o.co ?? 1, mel: arrange([[A, 0, 2, 0], [A, 0, 2, 4, sh(2)]]), v: 0.9, in: [4], orn: "grace", op: 0.2 },
+        { k: "theme", i: o.resp || "horn", o: 0, mel: arrange([[A, 2, 2, 2], [A, 2, 2, 6, pr[3] - pr[1]]]), v: 0.95, in: [4] },
+        { k: "stab", i: "pizz", o: 0, p: "x...x.x.", v: 0.6, in: [4] },
+        { k: "perc", i: "timp", tune: true, o: -2, p: "x.......x...x...", v: 0.65, in: [4, 5] },
+        // ...the theme's head driven through every chord, the strings throwing the second theme back
+        { k: "theme", i: o.hero || "horn", o: -1, mel: arrange([[A, 0, 2, 0], [A, 0, 2, 2, sh(1)], [A, 0, 2, 4, sh(2)], [A, 0, 2, 6, sh(3)]]), v: 1, in: [5] },
+        { k: "theme", i: "strings2", o: 1, mel: arrange([[B, 0, 1, 1], [B, 0, 1, 3, sh(1)], [B, 0, 1, 5, sh(2)], [B, 0, 1, 7, sh(3)]]), v: 0.8, in: [5] },
+        { k: "perc", i: "timp", tune: true, o: -2, p: "...............r", v: 0.75, in: [5] },
+        { k: "perc", i: "tom", m: 50, p: "..............xx", v: 0.5, in: [5, 6, 7] },
+        // the reprise: everyone on the theme, the horns in thirds, the violins' descant over it
+        { k: "theme", i: o.hero || "horn", o: o.ho ?? 0, dbl: true, harm: -2, mel: A, v: 1.15, in: [6, 7] },
+        { k: "theme", i: "strings2", o: (o.to ?? 1) + 1, mel: A, v: 0.6, in: [6, 7] },
+        { k: "counter", i: desc, v: 0.5, above: true, in: [6, 7] },
+        { k: "pad", i: "choir", o: 0, v: 0.72, in: [6, 7], voice: "full" },
+        { k: "pad", i: "brass", o: -1, v: 0.4, in: [6, 7], voice: "power" },
+        { k: "stab", i: "brass", o: 0, p: o.stab || "x.....x.", v: 0.5, in: [6, 7] },
+        { k: "perc", i: "taiko", m: 38, p: o.boom || "x.......x.....x.", v: 1.05, in: [6, 7] },
+        { k: "impact", i: "brass", o: 0, v: 0.95, at: 2 },
+        { k: "impact", i: "taiko", m: 36, v: 1.25, at: 2 },
+        // the coda: the theme's first and last bars, slowing to the end
+        { k: "theme", i: o.solo, o: o.so ?? 0, mel: arrange([[A, 0, 2, 0], [A, 6, 2, 6]]), v: 0.85, in: [9], orn: o.orn, op: 0.3 },
+        { k: "perc", i: "tubular", tune: true, o: 0, p: "x...............................", v: 0.35, in: [9] },
+        ...(o.more || []),
+      ] };
+  };
+  const SYMPHONY = {
+    hextech: SYM("hextech", { n: "Symphony of the Arcane", bpm: 84, sc: "minor", root: 50, prog: [0, 5, 2, 6], up: 1, solo: "cello", orn: "bend", solo2: "flute", orn2: "trill",
+      call: "clarinet", resp: "horn", low: "viola", high: "violin", ostI: "celesta", oo: 1, ex: { kind: "spark", prob: 0.04 },
+      B: "4:6 3:2 | 2:4 4:4 | 5:6 4:2 | 2:8 | 4:4 6:2 5:2 | 4:6 r:2 | 3:4 1:2 3:2 | 1:8" }),
+    piltover: SYM("piltover", { n: "Symphony of Brass and Crystal", bpm: 92, sc: "major", root: 55, prog: [0, 4, 5, 3], solo: "trumpet", solo2: "oboe", orn2: "turn",
+      call: "clarinet", resp: "trumpet", hero: "brass", low: "bassoon", high: "flute", ostI: "pizz", ost: "0.1.2.1.", ex: { kind: "ratchet", prob: 0.012 },
+      B: "2:4 4:4 | 7:6 4:2 | 6:4 8:4 | 8:6 6:2 | 7:4 5:2 4:2 | 2:6 r:2 | 3:4 5:2 7:2 | 7:8",
+      more: [{ k: "stab", i: "harpsi", o: 0, p: "..x...x.", v: 0.4, in: [1, 4] }] }),
+    zaun: SYM("zaun", { n: "Symphony of the Undercity", lvl: 0.5, bpm: 88, sc: "phrygian", root: 52, prog: [0, 1, 0, 6], up: 1, solo: "cello", orn: "bend", solo2: "tenorsax", orn2: "bend",
+      call: "mtrumpet", resp: "trombone", hero: "trombone", low: "cello", high: "violin", ostI: "ebass", oo: -1, ost: "0.00.0.0", ex: { kind: "drip", prob: 0.05 },
+      B: "0:6 2:2 | 4:4 2:4 | 3:6 1:2 | 5:8 | 4:4 2:2 0:2 | 2:6 r:2 | 1:4 3:2 1:2 | 6:8",
+      more: [{ k: "stab", i: "distgtr", o: -1, p: "x..x..x.", v: 0.45, in: [5, 6, 7], voice: "power" }, { k: "perc", i: "agogo", m: 55, p: "......x.", v: 0.4, in: [2, 4, 5, 6, 7] }] }),
+    noxus: SYM("noxus", { n: "Symphony of Conquest", lvl: 0.5, bpm: 78, sc: "harmonic", root: 48, prog: [0, 5, 4, 0], up: 1, solo: "trombone", solo2: "cello", s2o: 0, orn2: "bend",
+      call: "horn", co: 0, resp: "trombone", hero: "brass", low: "trombone", high: "violin", ostI: "trem", ost: "0.0.00.0",
+      drums: "X..x..x.X.x.x.x.", stab: "x..x..x.", boom: "X...x...X...x.x.",
+      B: "4:4 2:4 | 0:6 r:2 | 2:4 0:2 2:2 | 5:8 | 6:4 4:4 | 1:6 r:2 | 2:4 4:2 2:2 | 0:8",
+      more: [{ k: "perc", i: "taiko", m: 38, p: "x...x...x...x.x.", v: 0.95, in: [1, 4] }, { k: "pad", i: "tuba", o: -1, v: 0.5, in: [5, 6, 7], voice: "power" }] }),
+    demacia: SYM("demacia", { n: "Symphony of Valor", bpm: 88, sc: "major", root: 53, prog: [0, 3, 0, 4], solo: "horn", solo2: "oboe", orn2: "turn",
+      call: "flute", resp: "trumpet", hero: "trumpet", low: "horn", high: "violin", ex: { kind: "fanfare", prob: 0.025 },
+      B: "4:4 2:2 3:2 | 2:8 | 3:4 5:4 | 7:6 5:2 | 4:4 2:2 4:2 | 7:8 | 6:4 4:2 6:2 | 8:8",
+      more: [{ k: "pad", i: "organ", o: -1, v: 0.32, in: [6, 7, 9] }] }),
+    freljord: SYM("freljord", { n: "Symphony of the Frozen North", bpm: 72, sc: "minor", root: 50, prog: [0, 6, 5, 4], up: 1, solo: "cello", orn: "bend", solo2: "fiddle", orn2: "grace",
+      call: "englishhorn", resp: "horn", low: "cello", high: "violin", tex: WIND(0.28), ex: { kind: "ice", prob: 0.05 },
+      B: "2:6 4:2 | 4:4 2:4 | 3:6 1:2 | 1:8 | 0:4 2:2 0:2 | 2:6 r:2 | 1:4 -1:2 1:2 | 1:8" }),
+    ionia: SYM("ionia", { n: "Symphony of the First Lands", bpm: 80, sc: "insen", root: 52, prog: [0, 3, 2, 0], solo: "shaku", so: 1, orn: "bend", solo2: "flute", orn2: "bend",
+      call: "shaku", resp: "koto", low: "viola", high: "flute", ostI: "koto", ost: "0.2.1.3.", ex: { kind: "chime", prob: 0.04 },
+      B: "2:6 1:2 | 0:8 | 3:4 2:4 | 0:6 r:2 | 4:4 2:2 1:2 | 2:8 | 0:4 2:2 4:2 | 5:8",
+      more: [{ k: "ost", i: "shamisen", o: 0, p: "0.0.1...", v: 0.38, in: [4, 6, 7] }] }),
+    shurima: SYM("shurima", { n: "Symphony of the Sun", bpm: 84, sc: "hijaz", root: 50, prog: [0, 1, 0, 6], up: 1, solo: "shanai", so: 1, orn: "turn", solo2: "cello", s2o: 0, orn2: "bend",
+      call: "oboe", resp: "brass", hero: "brass", low: "cello", high: "oboe", ostI: "sitar", ost: "0.0.1.2.", tex: WIND(0.22),
+      B: "4:4 2:2 3:2 | 2:6 1:2 | 1:4 3:4 | 5:6 4:2 | 4:4 2:2 1:2 | 0:8 | 1:4 3:2 1:2 | 6:8",
+      more: [{ k: "perc", i: "tom", m: 45, p: "x.xx.x.x", v: 0.45, in: [1, 2, 4] }] }),
+    targon: SYM("targon", { n: "Symphony of the Stars", bpm: 70, sc: "lydian", root: 50, prog: [0, 1, 5, 4], solo: "flute", so: 1, solo2: "oohs", s2o: 0,
+      call: "oboe", resp: "horn", low: "viola", high: "violin", ostI: "harp", ost: "01231321", ex: { kind: "shooting", prob: 0.035 },
+      B: "7:6 6:2 | 4:8 | 5:4 3:4 | 1:8 | 2:4 5:2 4:2 | 7:6 r:2 | 6:4 4:2 3:2 | 1:8",
+      more: [{ k: "ost", i: "tubular", o: 0, p: "0...............", v: 0.4, in: [0, 3, 8] }] }),
+    shadowisles: SYM("shadowisles", { n: "Symphony of the Ruined Isles", bpm: 70, sc: "harmonic", root: 49, prog: [0, 5, 3, 4], up: 1, solo: "violin", so: 1, orn: "bend", solo2: "cello", s2o: 0, orn2: "bend",
+      call: "englishhorn", resp: "trombone", hero: "trombone", low: "cello", high: "violin", ostI: "musicbox", oo: 1, ex: { kind: "toll", every: 8 },
+      B: "2:4 2:2 1:2 | 4:8 | 5:4 2:2 1:2 | 0:8 | 3:4 5:2 3:2 | 0:6 r:2 | 1:4 -1:2 1:2 | 4:8",
+      more: [{ k: "pad", i: "organ", o: -1, v: 0.4, in: [5, 6, 7] }, { k: "ost", i: "piano", o: 1, p: "0.......3.......", v: 0.4, in: [0, 9], rev: true }] }),
+    bilgewater: SYM("bilgewater", { n: "Symphony of the Serpent Sea", bpm: 96, sc: "dorian", root: 50, prog: [0, 6, 3, 4], solo: "fiddle", so: 1, orn: "grace", solo2: "accordion", s2o: 0,
+      call: "whistle", co: 0, resp: "brass", hero: "brass", low: "cello", high: "fiddle", ostI: "accordion", ost: "0.2.1.2.", tex: SEA(0.28), ex: { kind: "bell", prob: 0.02 },
+      B: "4:3 2:1 0:4 | 2:8 | 3:3 1:1 -1:4 | 1:8 | 3:3 5:1 7:4 | 5:8 | 6:3 4:1 1:4 | 4:8",
+      more: [{ k: "bass", i: "upright", o: -2, p: "x...o...", v: 0.65, in: [1, 3, 8] }] }),
+    bandle: SYM("bandle", { n: "Symphony of Small Wonders", bpm: 104, sc: "major", root: 60, prog: [0, 3, 4, 5], solo: "clarinet", orn: "grace", solo2: "bassoon", s2o: -1, orn2: "grace",
+      call: "oboe", resp: "mtrumpet", ho: -1, to: 0, low: "bassoon", high: "piccolo", ostI: "pizz", ost: "0.1.2.1.", ex: { kind: "boing", prob: 0.035 },
+      B: "2:2 4:2 7:4 | 4:6 r:2 | 5:2 3:2 0:4 | 3:6 r:2 | 4:2 6:2 8:4 | 6:6 r:2 | 7:2 5:2 2:4 | 0:6 r:2",
+      more: [{ k: "ost", i: "xylo", o: 1, p: "0.2.....", v: 0.38, in: [4, 6, 7] }] }),
+    ixtal: SYM("ixtal", { n: "Symphony of the Jungle", bpm: 92, sc: "dorian", root: 52, prog: [0, 3, 6, 4], solo: "panflute", so: 1, solo2: "ocarina",
+      call: "flute", resp: "horn", low: "viola", high: "ocarina", ostI: "marimba", ost: "01.2.10.", drums: "x.xx..x.x.x..xx.", ex: { kind: "birds", prob: 0.05 },
+      B: "4:6 2:2 | 0:8 | 5:4 3:2 5:2 | 7:8 | 6:4 8:2 6:2 | 3:6 r:2 | 4:4 6:2 4:2 | 1:8",
+      more: [{ k: "ost", i: "kalimba", o: 1, p: "0..2..1.", v: 0.33, in: [0, 3, 9] }] }),
+    void: SYM("void", { n: "Symphony of the Abyss", lvl: 2, bpm: 64, sc: "octatonic", root: 48, prog: [0, 1, 4, 0], up: 1, solo: "cello", orn: "bend", solo2: "oohs", s2o: 0,
+      call: "celesta", resp: "trombone", hero: "brass", low: "cello", high: "violin", ostI: "celesta", oo: 1, ost: "0...2...", ex: { kind: "glitch", prob: 0.035 },
+      B: "2:8 | 4:6 2:2 | 3:4 1:4 | 5:8 | 4:6 6:2 | 0:8 | 2:4 4:2 2:2 | 0:8",
+      more: [{ k: "pad", i: "tuba", o: -1, v: 0.45, in: [5, 6, 7], voice: "power" }] }),
+  };
+  // more life in every song: a countermelody under the tune (and over it at the climax) in each region's own voice
+  const CTR = { hextech: ["viola", "violin"], piltover: ["bassoon", "flute"], zaun: ["cello", "violin"], noxus: ["trombone", "violin"],
+    demacia: ["horn", "violin"], freljord: ["cello", "violin"], ionia: ["viola", "flute"], shurima: ["cello", "oboe"], targon: ["viola", "violin"],
+    shadowisles: ["cello", "violin"], bilgewater: ["cello", "fiddle"], bandle: ["bassoon", "flute"], ixtal: ["viola", "ocarina"], void: ["cello", "violin"] };
+  for (const [id, list] of Object.entries(SONGS)) {
+    const [low, high] = CTR[id] || CTR.hextech;
+    for (const song of list) {
+      if (song.parts.some((p) => p.k === "counter")) continue;
+      if (song.parts.some((p) => p.k === "theme")) {   // the film cues: answered under the solo voice, a descant at the reveal, the horns in thirds
+        song.parts.push({ k: "counter", i: low, v: 0.5, at: 1, up: 2 }, { k: "counter", i: high, v: 0.42, above: true, at: 3 });
+        for (const p of song.parts) if (p.k === "theme" && p.at === 3 && p.dbl) p.harm = -2;
+      } else if (song.parts.some((p) => p.k === "lead")) {
+        song.parts.push({ k: "counter", i: low, v: 0.42, at: 2 });
+      }
+    }
+  }
+  for (const [id, song] of Object.entries(SYMPHONY)) SONGS[id]?.unshift(song);
 
   // ------------------------------------------------------------------------------------- the samples
   // Decoded once and shared by every audio context (an AudioBuffer isn't tied to one).
@@ -540,6 +703,16 @@
   // every note a song can ask of its instruments: each part's notes in the song's scale over the part's range,
   // its instrument's own recordings of exactly those notes
   function songNotes(song) {
+    if (song.keys && !song._key) {   // (a song that changes key: every key it plays in)
+      const all = new Map();
+      for (const k of new Set(song.keys)) {
+        for (const [f, m] of songNotes({ ...song, root: song.root + k, _key: true })) {
+          if (!all.has(f)) all.set(f, new Set());
+          all.get(f).add(m);
+        }
+      }
+      return [...all].flatMap(([f, set]) => [...set].map((m) => [f, m]));
+    }
     const out = new Map();
     const add = (alias, m) => {
       const inst = INST[alias];
@@ -553,7 +726,8 @@
       const o = p.o || 0;
       switch (p.k) {
         case "lead": degs(p.i, -4, 18, o); break;
-        case "theme": for (const d of parseMel(p.mel).degs) { add(p.i, noteOf(song, d, o)); if (p.dbl) add(p.i, noteOf(song, d, o - 1)); } break;
+        case "theme": for (const d of parseMel(p.mel).degs) { add(p.i, noteOf(song, d, o)); if (p.dbl) add(p.i, noteOf(song, d, o - 1)); if (p.harm) add(p.i, noteOf(song, d + p.harm, o)); } break;
+        case "counter": degs(p.i, -8, 26, 0); break;
         case "pad": degs(p.i, 0, 14, o); break;
         case "drone": add(p.i, noteOf(song, 0, o)); add(p.i, noteOf(song, 4, o)); break;
         case "bass": degs(p.i, 0, 10, o); if (p.p.includes("8")) degs(p.i, 0, 10, o + 1); break;
@@ -656,11 +830,12 @@
       fade.connect(this.out);
       fade.connect(send);
       send.connect(this.verb);
-      const r = { song, bus, fade, send, t: at + 0.05, step: from, state: [] };
-      r.stepDur = 60 / song.bpm / 2;   // (a step is an eighth note)
+      const r = { song, bus, fade, send, t: at + 0.05, step: from, state: [], mel: null };
+      r.stepDur = r.baseDur = 60 / song.bpm / 2;   // (a step is an eighth note)
       r.phraseLen = song.prog.length * song.bars * song.steps;
+      r.shift = song.keys ? song.keys[Math.floor(from / phraseLen) % song.form.length] || 0 : 0;   // (the key it's in now, in semitones)
       const once = r.phraseLen * song.form.length;
-      r.endStep = once * (once * r.stepDur < 150 ? 2 : 1);   // (then the next song: about 2-5 minutes each)
+      r.endStep = once * (song.once || once * r.stepDur >= 150 ? 1 : 2);   // (then the next song: about 2-5 minutes each; a symphony once)
       for (let i = 0; i < song.parts.length; i++) r.state.push({ motif: null, plays: 0, last: 2 + Math.floor(Math.random() * 3), end: 0 });
       this.cur = r;
       return r;
@@ -680,6 +855,10 @@
       if (r.t < now) r.t = now + 0.05;   // (back from a pause: carry on from here, not with the notes it missed)
       while (r.t < until && this.cur === r) {
         if (r.step >= r.endStep && this.onEnd) { this.onEnd(r.t); return; }
+        if (r.song.rit) {   // (the end slows down over its last two bars, as a conductor holds it back)
+          const left = r.endStep - r.step, span = r.song.steps * 2;
+          r.stepDur = r.baseDur * (left <= span ? 1 + 0.9 * Math.pow(1 - left / span, 2) : 1);
+        }
         this.step(r, r.step, r.t);
         r.t += r.stepDur;
         r.step++;
@@ -692,6 +871,13 @@
     where(r) {   // for the panel: which part of the song (0 quiet .. 3 everything)
       const ph = Math.floor(r.step / r.phraseLen);
       return r.song.form[ph % r.song.form.length];
+    }
+    movement(r) {   // a symphony's movement now (for the panel)
+      return Math.floor(r.step / r.phraseLen) % r.song.form.length;
+    }
+    // which parts play in this phrase: a symphony's parts name their movements (in), the others the song's level
+    plays(p, ph, level) {
+      return p.in ? p.in.includes(ph) : level >= (p.at || 0) && level <= (p.up ?? 9);
     }
     chordAt(r, step) {
       const s = r.song, bar = Math.floor(step / s.steps);
@@ -728,6 +914,7 @@
           st.last = deg;
           this.voice(r, part, deg, t, dur, vol * 1.02, { legato: part.long && t - st.end < 0.08, orn: this.orn(r, part, deg, dur) });
           st.end = t + dur;
+          return { deg, t, dur };
         }
         return;
       }
@@ -753,6 +940,7 @@
       this.voice(r, part, deg, t, dur, vol * arc * (strong ? 1.06 : 1) * rnd(0.88, 1.06),
         { legato: part.long && t - st.end < 0.08, orn: this.orn(r, part, deg, dur) });
       st.end = t + dur;
+      return { deg, t, dur };
     }
     // the region's own written theme: a solo voice first, then the strings in octaves, then the horns and everyone
     theme(r, part, st, step, t, vol) {
@@ -763,7 +951,51 @@
       const o = { legato: t - st.end < 0.08, orn: this.orn(r, part, deg, dur) };
       this.voice(r, part, deg, t, dur, vol * arc * (len >= 4 ? 1.06 : 1), o);
       if (part.dbl) this.sound(r, part, noteOf(r.song, deg, (part.o || 0) - 1), t + 0.01, dur, vol * 0.75, { legato: o.legato });
+      if (part.harm) this.sound(r, part, noteOf(r.song, deg + part.harm, part.o || 0), t + 0.012, dur, vol * 0.62, { legato: o.legato, spread: 0.18 });   // (a second player a third under)
       st.end = t + dur;
+      return { deg, t, dur };
+    }
+    // A countermelody: a second line against the tune. While the tune holds a long note it moves (a third to a sixth
+    // under it, or over it for a descant), the other way from where the tune last went, on a chord note at each beat
+    // and never a step from the tune; when the tune rests, it answers with the tune's last notes a third away; while
+    // the tune runs, it holds a chord note under it.
+    counter(r, part, st, step, t, local) {
+      const m = r.mel, s = r.song, n = SCALES[s.sc].length, dur1 = r.stepDur;
+      if (!m || t < (st.busy || 0) - 0.02) return;
+      const since = (t - m.t) / dur1, left = (m.t + m.dur - t) / dur1, pos = step % s.steps;
+      const strong = pos % (s.steps === 6 ? 3 : 4) === 0, chord = this.chordTones(local);
+      const isChord = (d) => chord.some((c) => (((c - d) % n) + n) % n === 0);
+      const clash = (d) => { const x = (((d - m.abs) % n) + n) % n; return x === 1 || x === n - 1 || x === 0; };
+      const sign = part.above ? 1 : -1;
+      const play = (deg, len, v) => {
+        const d = len * dur1;
+        this.sound(r, part, noteOf(s, deg, 0), t + rnd(0, 0.012), d * 1.02, v * (part.v ?? 0.5) * DYN[2], { legato: t - (st.busy || 0) < 0.08 });
+        st.last = deg;
+        st.busy = t + d;
+      };
+      if (since >= 0.9 && left >= 1.5) {   // the tune holds: move
+        const dir = m.dir ? -Math.sign(m.dir) : (st.dir || sign);
+        st.dir = dir;
+        let deg = st.last ?? m.abs + sign * 3;
+        if (Math.abs(deg - (m.abs + sign * 3)) > 3) deg = m.abs + sign * 3;   // (stay near: a third to a sixth away)
+        deg += dir;
+        if (strong && !isChord(deg)) deg += isChord(deg + dir) ? dir : -dir;
+        if (clash(deg)) deg += sign;
+        play(deg, Math.min(left - 0.5, strong ? 2 : 1), strong ? 1 : 0.85);
+        return;
+      }
+      if (t > m.t + m.dur + dur1 * 0.5) {   // the tune rests: answer it
+        if (!st.echo && m.hist.length && st.echoed !== m.t) { st.echo = m.hist.slice(-3).map((d) => d + sign * 2); st.echoed = m.t; }
+        const d = st.echo?.shift();
+        if (d !== undefined) play(d, st.echo.length ? 1 : 2, 0.9);
+        if (st.echo && !st.echo.length) st.echo = null;
+        return;
+      }
+      if (pos === 0 && step % (s.steps * s.bars) === 0) {   // the tune runs: a held chord note under (or over) it
+        let deg = m.abs + sign * 3;
+        for (let k = 0; k < 4 && (!isChord(deg) || clash(deg)); k++) deg += sign;
+        play(deg, Math.min(s.steps * s.bars * 0.9, 6), 0.7);
+      }
     }
     voice(r, part, deg, t, dur, vol, o) {
       this.sound(r, part, noteOf(r.song, deg, part.o || 0), t, dur, vol, o);
@@ -775,6 +1007,9 @@
       const local = this.chordAt(r, step), newChord = pos === 0 && bar % s.bars === 0;
       const hum = () => t + rnd(0, 0.014);   // (a little human timing)
       const dyn = DYN[level];
+      const L = s.form.length, phI = ph % L;
+      const keyUp = !!s.keys && inPh === 0 && ph > 0 && (s.keys[phI] || 0) > (s.keys[(ph - 1) % L] || 0);
+      if (s.keys && inPh === 0) r.shift = s.keys[phI] || 0;   // (a new key for this movement)
       if (inPh === 0 && step) {   // a new section: the conductor's balance follows it over a bar
         const g = r.bus.gain;
         if (s.big && level === 3 && prev < 3) g.setValueAtTime(secGain(s, level), t);   // (the climax lands all at once)
@@ -793,8 +1028,9 @@
         }
         return;
       }
+      const melIdx = s.parts.findIndex((p) => (p.k === "theme" || p.k === "lead") && this.plays(p, phI, level));
       s.parts.forEach((p, idx) => {
-        if (level < (p.at || 0) || level > (p.up ?? 9)) return;
+        if (!this.plays(p, phI, level)) return;
         const v = (p.v ?? 1) * dyn;
         switch (p.k) {
           case "pad": {   // held chords, each voice in its own place, swelling
@@ -832,8 +1068,16 @@
             tones.forEach((d, i) => this.voice(r, p, d, hum(), r.stepDur * 1.2, v * 0.5 * rnd(0.9, 1.05), { spread: (i - 1) * 0.15 }));
             return;
           }
-          case "lead": this.lead(r, p, r.state[idx], step, hum(), local, v); return;
-          case "theme": this.theme(r, p, r.state[idx], step, hum(), v); return;
+          case "lead": case "theme": {
+            const got = p.k === "lead" ? this.lead(r, p, r.state[idx], step, hum(), local, v) : this.theme(r, p, r.state[idx], step, hum(), v);
+            if (got && idx === melIdx) {   // (the tune: what the countermelody follows)
+              const abs = got.deg + SCALES[s.sc].length * (p.o || 0), prev = r.mel;
+              const hist = prev && got.t - (prev.t + prev.dur) < 4 * r.stepDur ? prev.hist.concat(abs).slice(-4) : [abs];
+              r.mel = { abs, t: got.t, dur: got.dur, dir: prev ? Math.sign(abs - prev.abs) : 0, hist };
+            }
+            return;
+          }
+          case "counter": return;   // (after the tune: below)
           case "perc": {
             const ch = p.p[step % p.p.length];
             if (ch !== "x" && ch !== "X" && ch !== "r") return;
@@ -842,8 +1086,8 @@
             else this.sound(r, p, m, hum(), 0.6, v * (ch === "X" ? 1.3 : 1) * (pos === 0 ? 1.05 : 1) * rnd(0.85, 1.05));
             return;
           }
-          case "impact": {   // the whole band at once, and a cymbal, when the song gets fuller
-            if (inPh !== 0 || prev >= level) return;
+          case "impact": {   // the whole band at once, and a cymbal, when the song gets fuller (or rises a key)
+            if (inPh !== 0 || (prev >= level && !keyUp)) return;
             if (p.m) this.sound(r, p, p.m, t, 1.5, v);
             else [local, local + 4, local + 7].forEach((d, i) => this.voice(r, p, d, t, 1.4, v * 0.6, { spread: (i - 1) * 0.2 }));
             this.crash(r, t, v);
@@ -852,8 +1096,10 @@
           default: return;
         }
       });
-      // a swell into the fullest part: a reversed cymbal ending on its first beat
-      if (s.big && next === 3 && level < 3 && inPh === r.phraseLen - s.steps) this.swell(r, t + s.steps * r.stepDur);
+      s.parts.forEach((p, idx) => { if (p.k === "counter" && this.plays(p, phI, level)) this.counter(r, p, r.state[idx], step, t, local); });
+      // a swell into the fullest part (or into a new key, higher): a reversed cymbal ending on its first beat
+      const lifts = s.keys && (s.keys[(ph + 1) % L] || 0) > (s.keys[phI] || 0) && ph + 1 < r.endStep / r.phraseLen;
+      if (s.big && ((next === 3 && level < 3) || lifts) && inPh === r.phraseLen - s.steps) this.swell(r, t + s.steps * r.stepDur);
       // the sound of the place (the sea, the wind), a new wave every few bars
       if (s.tex && pos === 0 && bar % (s.tex.every || 2) === 0) {
         this.sound(r, { i: s.tex.i, pan: rnd(-0.35, 0.35) }, pick(s.tex.m), t, (s.tex.every || 2) * s.steps * r.stepDur + 1.4, s.tex.vol, { dest: r.fade });
@@ -881,6 +1127,7 @@
       const inst = INST[part.i];
       if (!inst) return;
       const [file, atk, rel, held, trim, seat, fam] = inst, ctx = this.ctx;
+      if (r.shift && fam !== "fx" && !(fam === "perc" && !part.tune)) midi += r.shift;
       midi = fold(part.i, Math.round(midi));
       const got = this.choose(file, midi, t);
       if (!got) { misses++; return; }   // (not here yet, or it didn't load: silent, never a stand-in)
@@ -1380,6 +1627,7 @@
     if (loading) return "Tuning the orchestra (loading the instruments)...";
     if (!playing) return "Starts with your next click on the page";
     const r = player?.cur;
+    if (r?.song.mv) return r.song.mv[player.movement(r)];
     return r ? (r.song.labels || ["Quiet opening", "Building", "Full", "Everything: the climax"])[player.where(r)] : "Playing";
   }
   const curTitle = (id = themeId()) => (src === "riot" ? riotOf(id)[riotIdx(id)][1] : songsOf(id)[songIdx(id)].n);

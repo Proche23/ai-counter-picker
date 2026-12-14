@@ -1632,6 +1632,8 @@ function reasonsHTML(rec) {
   if (ev.rank) {   // the Ranked Ladder: the exact rates at that rank (LoLalytics), against every champion they've picked
     out.push([esc(ev.rank), `<b>${pct1(ev.wr)}</b> win rate in ${(ev.games || 0).toLocaleString()} games · ${pct1(ev.pick)} pick · ${pct1(ev.ban)} ban`]);
     if (ev.vs?.length) out.push(["vs their picks", ev.vs.map((v) => `${esc(v.champ)} <b>${pct1(v.wr)}</b> <span class="muted">(${v.n.toLocaleString()} games)</span>`).join(" · ")]);
+    if (ev.team_duos?.length) out.push(["With your picks", `${ev.team_duos.slice(0, 3).map((d) => `${esc(d.champ)} <b>${pct1(d.wr)}</b> together <span class="muted">(${d.n.toLocaleString()} games, ${signed(d.pts)})</span>`).join(" · ")} <span class="muted">· OP.GG</span>`]);
+    if (ev.likely_lane?.length) out.push(["Likely laner", ev.likely_lane.map((v) => `${esc(v.champ)} <b>${pct1(v.wr)}</b> <span class="muted">(${pct(v.p)} likely)</span>`).join(" · ")]);
   } else {
     const recent = ev.recent_n ? `${ev.recent_record} recently` : "no recent games";
     out.push(["Meta", `${pct(ev.presence)} presence (${pct(ev.pick)} pick, ${pct(ev.ban)} ban) · ${recent} · ${ev.record} overall`]);
@@ -1644,6 +1646,7 @@ function reasonsHTML(rec) {
   }
   if (ev.lane && !ev.rank) out.push(["Lane", `${ev.lane.record} vs ${esc(ev.lane.opp)}`]);
   if (ev.duo && ev.duo.n >= 3 && !ev.rank) out.push(["2v2", `${ev.duo.record} vs ${esc(ev.duo.opp)}`]);
+  if (ev.team_duo && ev.team_duo.n >= 2 && Math.abs(ev.team_duo.pts) >= 0.2) out.push(["Duo", `${esc(ev.team_duo.kind)} with ${esc(ev.team_duo.with)}: ${ev.team_duo.record} together in pro games (${signed(ev.team_duo.pts)})`]);
   const syn = rec.synergy.filter((s) => s[0] >= 0.015 && s[3] >= 3 && recordWin(s[2])).slice(0, 2);
   if (syn.length) out.push(["Synergy", syn.map((s) => `${s[2]} with ${esc(s[1])}`).join(", ")]);
   const cnt = ev.rank ? [] : rec.counters.filter((c) => c[0] >= 0.02 && c[3] >= 3 && recordWin(c[2])).slice(0, 2);

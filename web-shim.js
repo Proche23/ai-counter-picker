@@ -6,7 +6,7 @@
    browser. Following the League client, the tracker window and Riot look-ups need the PC. */
 (() => {
   const realFetch = window.fetch.bind(window);
-  const V = "c8f55ef56c";   // (build_web.py: this build's stamp, so a browser never mixes files from two builds)
+  const V = "a8036ba015";   // (build_web.py: this build's stamp, so a browser never mixes files from two builds)
   const BASE = new URL(".", document.currentScript?.src || location.href);   // where the site's files are
   const file = (p) => `${new URL(p, BASE).href}?v=${V}`;
   const STATIC = { "/api/meta": "data/meta.json", "/api/lab": "data/lab.json", "/api/lab_games": "data/lab_games.json" };
@@ -96,7 +96,7 @@
   // engine turns that into the board's state (the same Python as the PC version), and the page's live
   // request (/api/client) is answered like the PC version's: at once when something changed, else when it does.
   const HELPER = "http://127.0.0.1:8799";
-  const HELPER_NEWEST = "2.8";   // (build_web.py: web/league-helper.ps1's version; an older helper still works, and the League window offers this one)
+  const HELPER_NEWEST = "2.9";   // (build_web.py: web/league-helper.ps1's version; an older helper still works, and the League window offers this one)
   // Nothing may stop the board following for good: every look at the helper and every read by the engine has
   // a time limit, a look that never ends is given up on, and a hidden page looks again as soon as it's shown.
   const ASK_MS = 8000, PARSE_MS = 20000, GRACE_MS = 12000;   // (a read by the engine takes well under a second)
@@ -445,21 +445,27 @@
              error: LD.helper === "ok" ? LD.why : null };
   };
   function ladderAsk(url) {   // a LoLalytics address the engine wants -> the helper's question (these two kinds only)
+    if (/^opgg:(meta|duo\?)/.test(url)) {   // (2026-12-14) OP.GG's teammate pairs and lane list: helper 2.9 and later
+      if (LD.helper !== "ok" || olderThan(LD.version, "2.9")) return null;
+      const [kind, q] = url.slice(5).split("?");
+      return { path: "/opgg", q: new URLSearchParams({ kind, ...Object.fromEntries(new URLSearchParams(q || "")) }) };
+    }
     let u;
     try { u = new URL(url); } catch (e) { return null; }
     if (u.origin !== "https://lolalytics.com") return null;
     const q = u.searchParams, lane = q.get("lane") || "", tier = q.get("tier") || "";
-    if (u.pathname === "/lol/tierlist/") return new URLSearchParams({ kind: "tier", lane, tier });
+    if (u.pathname === "/lol/tierlist/") return { path: "/lolalytics", q: new URLSearchParams({ kind: "tier", lane, tier }) };
     const m = u.pathname.match(/^\/lol\/([a-z0-9]+)\/counters\/$/);
-    return m ? new URLSearchParams({ kind: "counters", champ: m[1], lane, vslane: q.get("vslane") || "", tier }) : null;
+    return m ? { path: "/lolalytics", q: new URLSearchParams({ kind: "counters", champ: m[1], lane, vslane: q.get("vslane") || "", tier }) } : null;
   }
   async function ladderRead(w) {   // one page through the helper -> {text} | {missing: true} | null (not now)
-    const q = ladderAsk(w.url);
+    const ask = ladderAsk(w.url);
+    if (!ask) return null;
     for (let i = 0; i < 120; i++) {   // (a page takes a second or two: the helper says when to ask again)
       let r, o = {};
       const stop = new AbortController(), t = setTimeout(() => stop.abort(), 15000);
       try {
-        r = await realFetch(`${HELPER}/lolalytics?${q}`, { cache: "no-store", signal: stop.signal });
+        r = await realFetch(`${HELPER}${ask.path}?${ask.q}`, { cache: "no-store", signal: stop.signal });
         if (r.status === 200) { const text = await r.text(); LD.why = null; return { text }; }
         o = await r.json().catch(() => ({}));
       } catch (e) {   // (the helper went away: the next answer looks for it again)

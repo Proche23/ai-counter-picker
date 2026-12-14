@@ -39,7 +39,7 @@
   const watch = () => {
     fillAll(document);
     new MutationObserver((muts) => {
-      for (const m of muts) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches('input[type="range"]')) fill(n); else fillAll(n); }
+      for (const m of muts) for (const n of m.addedNodes) if (n.nodeType === 1 && !n.classList.contains("spark")) { if (n.matches('input[type="range"]')) fill(n); else if (n.firstElementChild) fillAll(n); }
     }).observe(document.body, { childList: true, subtree: true });
   };
   if (document.body) watch(); else document.addEventListener("DOMContentLoaded", watch);
