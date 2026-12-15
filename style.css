@@ -89,14 +89,17 @@ body::after {
     radial-gradient(125% 90% at 50% 15%, rgba(var(--bg0-rgb), .05), rgba(var(--bg0-rgb), .72) 75%),
     linear-gradient(180deg, rgba(var(--bg0-rgb), .12), rgba(var(--bg0-rgb), .36) 50%, rgba(var(--bg0-rgb), .74));
 }
-/* the region's champions take turns (theme.js). Two pictures: the page's own (body::before) and a layer
-   just above it (.art-fade), both under the dark wash. The one coming in fades in evenly while the other
-   holds on and goes late, so together they stay as bright as one picture, with no dip halfway. */
+/* the region's champions take turns (theme.js): the page's own picture (body::before) and two layers just
+   above it (.art-fade), all under the dark wash. The one coming in fades in evenly while the one going holds
+   on and goes late, so together they stay as bright as one picture, with no dip halfway. Both move in steps,
+   20 a second (--art-in, --art-out, from theme.js): a fade that moved on every frame of the screen redrew the
+   whole window 144 times a second or more while it ran, and clicks lagged. Only classes on <body> and the
+   layers start a fade, never one on <html> (that restyled the whole page). */
 .art-fade { position: fixed; inset: 0; z-index: -3; pointer-events: none; opacity: 0; background: center 20% / cover no-repeat;
-  will-change: opacity; transition: opacity var(--art-fade, 1.5s) ease-in; }
-.art-fade.on { opacity: var(--art-opacity); transition-timing-function: linear; }
-html.art-out body::before { opacity: 0; transition: opacity var(--art-fade, 1.5s) ease-in; }
-html.art-back body::before { transition: opacity var(--art-fade, 1.5s) linear; }
+  will-change: opacity; transition: opacity var(--art-fade, 1.5s) var(--art-out, ease-in); }
+.art-fade.on { opacity: var(--art-opacity); transition-timing-function: var(--art-in, linear); }
+body.art-off::before { opacity: 0; transition: opacity var(--art-fade, 1.5s) var(--art-out, ease-in); }
+body.art-back::before { transition: opacity var(--art-fade, 1.5s) var(--art-in, linear); }
 /* switching themes: the pictures go quickly (after the rules above, so this wins), then the new theme's comes in */
 html.theme-swap body::before, html.theme-swap .art-fade { opacity: 0; transition: opacity .2s var(--ease); }
 .fx-canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; transition: opacity .5s var(--ease); }
@@ -1146,7 +1149,7 @@ html[data-fxq="0"] :is(.pick.current, .pick.swapping, .ban.current, .tk-row.curr
 html.fx-calm .pool.moving .pool-track { animation-duration: var(--dur, 10s) !important; animation-iteration-count: infinite !important; }
 /* the champions behind the page take turns with a slow fade (a fade has no movement in it; a cut from one
    picture to the next every few seconds would be harsher) */
-html.fx-calm:not(.theme-swap) .art-fade, html.fx-calm.art-out:not(.theme-swap) body::before, html.fx-calm.art-back:not(.theme-swap) body::before {
+html.fx-calm:not(.theme-swap) .art-fade, html.fx-calm:not(.theme-swap) body.art-off::before, html.fx-calm:not(.theme-swap) body.art-back::before {
   transition-duration: var(--art-fade, 1.5s) !important;
 }
 /* a champion locking in and the draft-complete reveal fade in place; the win meter still slides, quickly */

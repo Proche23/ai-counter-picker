@@ -520,85 +520,148 @@
     if (id && BY_ID[id] && id !== (pending || current)) apply(id, { fade: true });
   }
   // ----------------------------------------------------- the region's champions, one after another
-  // Every ART_EVERY_MS the next champion of the region fades in, over ART_FADE_MS. Its picture is downloaded
-  // and decoded first (one that won't load is skipped), so a fade never shows half an image. Two pictures
-  // take turns: the page's own (body::before, the theme's --art) and a layer just above it (.art-fade). The
-  // one coming in fades in while the other fades out, and a picture only ever changes while it's out of
-  // sight. It rests while the page is hidden (another tab, a minimised window) and with data saver on.
+  // Every ART_EVERY_MS or so the next champion of the region fades in, over ART_FADE_MS. The theme's own first
+  // picture is the page's (body::before, the theme's --art); the others take turns on two layers just above it
+  // (.art-fade), and each round ends back on the page's own. The one coming in fades in evenly while the one
+  // going holds on and goes late, so together they stay as bright as one picture. A picture is downloaded,
+  // decoded and put on its layer while that layer is out of sight, ART_SETTLE_MS before its fade (one that
+  // won't load is skipped), so a fade never shows half an image and never waits for one.
+  // Light on the machine (2026-12-15, the user: clicks lagged while the picture changed):
+  // - a fade moves ART_STEPS_PER_S times a second (stepped curves, style.css), not on every frame of the
+  //   screen: a smooth one redrew the whole window at the screen's full rate (144 a second or more, where the
+  //   particles draw 30 to 72), two full-window pictures deep, for 2.8 s of every 7;
+  // - nothing changes on <html> (the old way put every other picture in --art there, which restyled every
+  //   element of the page): only a class on <body> and the layers themselves;
+  // - it waits for the page to be left alone: no click, key or scroll for ART_QUIET_MS and the mouse still for
+  //   ART_STILL_MS. A click, key or scroll during a fade finishes it within ART_HURRY_MS.
+  // It rests while the page is hidden (another tab, a minimised window), in game, and with data saver on.
   // (A slow fade has no movement in it, so it stays on with "reduce motion" too: a fade is what that
   // setting swaps movement for.)
-  const ART_EVERY_MS = 7000, ART_FADE_MS = 2800;   // (a new champion every 7 s, 2.8 s of it the fade)
-  root.style.setProperty("--art-fade", `${ART_FADE_MS}ms`);   // (the stylesheet's fades take this long too)
-  let artTimer = 0, artIdx = 0, artLayer = null, artOnLayer = false, artFadeEnd = 0;
-  let artRun = 0;   // (a new theme, or a newer turn, retires a turn that's still getting its picture ready)
-  function artLayerEl() {
+  const ART_EVERY_MS = 7000, ART_FADE_MS = 2800, ART_STEPS_PER_S = 20, ART_SETTLE_MS = 600;
+  const ART_QUIET_MS = 4000, ART_STILL_MS = 1000, ART_HURRY_MS = 250;
+  {   // the fades' length and stepped curves, for the stylesheet (set once, at the start)
+    const n = Math.max(4, Math.round((ART_FADE_MS / 1000) * ART_STEPS_PER_S));
+    let out = `steps(${n}, end)`;   // (a browser without linear(): even steps, a touch darker halfway)
+    if (window.CSS?.supports?.("transition-timing-function", "linear(0, 0 50%, 1 50%, 1)")) {
+      const p = [];   // the one going: ease-in (it holds on, then goes) in n steps, as jumps in linear()
+      for (let i = 0; i < n; i++) {
+        const v = +((i / n) ** 2).toFixed(4);
+        p.push(`${v} ${+((100 * i) / n).toFixed(3)}%`, `${v} ${+((100 * (i + 1)) / n).toFixed(3)}%`);
+      }
+      out = `linear(${p.join(", ")}, 1 100%)`;
+    }
+    root.style.setProperty("--art-fade", `${ART_FADE_MS}ms`);
+    root.style.setProperty("--art-in", `steps(${n}, end)`);   // (the one coming in: even steps)
+    root.style.setProperty("--art-out", out);
+  }
+  let artTimer = 0, artIdx = 0, artOn = -1, artFadeEnd = 0, artLayers = null;
+  let artGen = 0, artReady = null, artLoading = null;   // (a new theme retires the old one's; the next picture, on its layer; one on its way)
+  let artPress = -1e9, artMove = -1e9, artHurried = 0;   // (when the page was last clicked, typed in or scrolled; when the mouse last moved; the fade already hurried)
+  function artLayerEls() {   // the two layers, first in <body>: over the page's picture, under the dark wash
     if (!document.body) return null;
-    if (!artLayer) {
-      artLayer = document.createElement("div");
-      artLayer.className = "art-fade";
-      artLayer.setAttribute("aria-hidden", "true");
+    if (!artLayers) {
+      artLayers = [0, 1].map(() => {
+        const el = document.createElement("div");
+        el.className = "art-fade";
+        el.setAttribute("aria-hidden", "true");
+        return el;
+      });
     }
-    if (!artLayer.isConnected) {
-      document.body.prepend(artLayer);   // (first in <body>: over the page's picture, under the dark wash)
-      void getComputedStyle(artLayer).opacity;   // (so its first fade starts from nothing)
-    }
-    return artLayer;
+    if (!artLayers[0].isConnected) document.body.prepend(...artLayers);
+    return artLayers;
   }
   const artPos = (t, id) => (id === t.art ? t.pos : "center 20%");
+  function artShow(k, on) {   // k: -1 the page's own picture, 0 / 1 a layer. The fade itself is the stylesheet's
+    if (k < 0) {
+      document.body.classList.toggle("art-off", !on);
+      document.body.classList.toggle("art-back", on);
+    } else artLayers[k].classList.toggle("on", on);
+  }
+  function artPut(k, pic) {   // a picture on a layer that's out of sight (a change on that layer alone)
+    const el = artLayers[k];
+    if (el.dataset.src === pic.src) return;
+    el.dataset.src = pic.src;
+    el.style.backgroundImage = `url("${pic.src}")`;
+    el.style.backgroundPosition = pic.pos;
+  }
+  const artWait = () => Math.ceil(Math.max(0, artPress + ART_QUIET_MS - performance.now(), artMove + ART_STILL_MS - performance.now()));
   function scheduleArt(ms = ART_EVERY_MS) {
     clearTimeout(artTimer);
     const t = BY_ID[current];
     if (navigator.connection?.saveData || document.hidden || root.classList.contains("in-game") || !t || t.arts.length < 2) return;
-    artTimer = setTimeout(nextArt, ms);
+    artTimer = setTimeout(nextArt, Math.max(50, ms));
   }
   function resetArt() {   // a theme was (re)applied: its own first picture (the page's), then its champions again
-    artRun++;
+    artGen++;
     artIdx = 0;
-    artOnLayer = false;
+    artOn = -1;
     artFadeEnd = 0;
-    root.classList.remove("art-out", "art-back");
-    artLayer?.classList.remove("on");
+    artReady = null;
+    document.body?.classList.remove("art-off", "art-back");
+    for (const el of artLayers || []) el.classList.remove("on");
     scheduleArt();
   }
-  async function nextArt() {
-    const t = BY_ID[current], run = ++artRun;
-    if (pending || !t) return scheduleArt();   // (a theme on its way in starts its own)
-    if (Date.now() < artFadeEnd) return scheduleArt(artFadeEnd - Date.now());   // (one fade at a time)
-    let idx = artIdx;
-    for (let tries = 1; tries < t.arts.length; tries++) {
+  async function artLoad(t, from) {   // the next of the region's pictures after `from` that loads and decodes, or null
+    for (let tries = 1, idx = from; tries < t.arts.length; tries++) {
       idx = (idx + 1) % t.arts.length;
-      const id = t.arts[idx], src = SPLASH(id);
-      const img = new Image();
+      const id = t.arts[idx], src = SPLASH(id), img = new Image();
       img.src = src;
       try {
         await (img.decode ? img.decode() : new Promise((res, rej) => { img.onload = res; img.onerror = rej; }));
-      } catch (e) {
-        if (run !== artRun) return;
-        continue;   // (that picture won't load: the next one)
-      }
-      if (run !== artRun) return;   // (a new theme took over meanwhile: it has its own timer)
-      const layer = artLayerEl();
-      if (pending || document.hidden || !layer) return scheduleArt();
-      artIdx = idx;
-      if (artOnLayer) {   // back to the page's own picture: it changes while it's out of sight, then fades in
-        root.style.setProperty("--art", `url("${src}")`);
-        root.style.setProperty("--art-pos", artPos(t, id));
-        root.classList.add("art-back");
-        root.classList.remove("art-out");
-        layer.classList.remove("on");
-      } else {   // the layer: the same
-        layer.style.backgroundImage = `url("${src}")`;
-        layer.style.backgroundPosition = artPos(t, id);
-        root.classList.add("art-out");
-        root.classList.remove("art-back");
-        layer.classList.add("on");
-      }
-      artOnLayer = !artOnLayer;
-      artFadeEnd = Date.now() + ART_FADE_MS + 100;
-      return scheduleArt(ART_EVERY_MS);
+        return { idx, src, pos: artPos(t, id), img };
+      } catch (e) { /* that picture won't load just now: the next one */ }
     }
-    scheduleArt();   // none of the others would load just now: try again later
+    return null;
   }
+  function artPrep() {   // the next picture, downloaded, decoded and put on the free layer (out of sight)
+    const t = BY_ID[current], gen = artGen, from = artIdx;
+    if (artLoading?.gen === gen) return artLoading.p;
+    const p = artLoad(t, from).then((pic) => {
+      if (artLoading?.p === p) artLoading = null;
+      if (!pic || gen !== artGen || artIdx !== from || Date.now() < artFadeEnd || !artLayerEls()) return;
+      const to = pic.idx === 0 ? -1 : artOn === 0 ? 1 : 0;   // (the theme's first picture is the page's own: already there)
+      if (to === artOn) return;
+      if (to >= 0) artPut(to, pic);
+      artReady = { gen, to, idx: pic.idx, img: pic.img };   // (img: the decoded picture stays at hand until its fade)
+    });
+    artLoading = { gen, p };
+    return p;
+  }
+  async function nextArt() {
+    const t = BY_ID[current];
+    if (pending || !t) return scheduleArt();   // (a theme on its way in starts its own)
+    if (Date.now() < artFadeEnd) return scheduleArt(artFadeEnd - Date.now());   // (one fade at a time)
+    if (artWait()) return scheduleArt(artWait());   // (the page is in use: the picture holds still)
+    const gen = artGen;
+    if (artReady?.gen !== gen) {   // first the picture goes on its layer, out of sight; its fade comes a moment later
+      await artPrep();
+      if (gen !== artGen) return;   // (a new theme took over meanwhile: it has its own timer)
+      return scheduleArt(artReady?.gen === gen ? ART_SETTLE_MS : ART_EVERY_MS);   // (none of the others would load just now: later)
+    }
+    if (!artLayers?.[0].isConnected) { artLayerEls(); return scheduleArt(ART_SETTLE_MS); }   // (put back in the page: its fade starts from a drawn frame)
+    const { to, idx } = artReady;
+    artReady = null;
+    artShow(artOn, false);
+    artShow(to, true);
+    artOn = to;
+    artIdx = idx;
+    artFadeEnd = Date.now() + ART_FADE_MS + 100;
+    scheduleArt(ART_EVERY_MS);
+  }
+  function artHurry() {   // a click, key or scroll during a fade: it ends within ART_HURRY_MS
+    const now = Date.now();
+    if (now >= artFadeEnd || artHurried === artFadeEnd) return;   // (once a fade: a smooth scroll sends many)
+    artHurried = artFadeEnd = Math.min(artFadeEnd, now + ART_HURRY_MS + 100);
+    const mine = (a) => a.transitionProperty === "opacity" && (a.effect?.target === document.body ? a.effect.pseudoElement === "::before" : artLayers?.includes(a.effect?.target));
+    for (const a of document.getAnimations()) {
+      if (!mine(a) || a.playbackRate !== 1 || a.playState !== "running") continue;
+      const left = (a.effect.getComputedTiming().endTime || 0) - (a.currentTime || 0);
+      if (left > ART_HURRY_MS) a.updatePlaybackRate(left / ART_HURRY_MS);
+    }
+  }
+  const artPressed = () => { artPress = performance.now(); artHurry(); };
+  for (const ev of ["pointerdown", "keydown", "wheel", "scroll"]) addEventListener(ev, artPressed, { passive: true, capture: true });
+  addEventListener("pointermove", () => { artMove = performance.now(); }, { passive: true, capture: true });
   document.addEventListener("visibilitychange", () => (document.hidden ? clearTimeout(artTimer) : scheduleArt()));
 
   // ----------------------------------------------------------- effects: Full, Calm, or as Windows says
