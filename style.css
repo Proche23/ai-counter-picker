@@ -100,6 +100,8 @@ body::after {
 .art-fade.on { opacity: var(--art-opacity); transition-timing-function: var(--art-in, linear); }
 body.art-off::before { opacity: 0; transition: opacity var(--art-fade, 1.5s) var(--art-out, ease-in); }
 body.art-back::before { transition: opacity var(--art-fade, 1.5s) var(--art-in, linear); }
+/* the page's picture still downloading (theme.js artWaitFor): clear until it's whole, then it fades in */
+html.art-wait body::before { opacity: 0; }
 /* switching themes: the pictures go quickly (after the rules above, so this wins), then the new theme's comes in */
 html.theme-swap body::before, html.theme-swap .art-fade { opacity: 0; transition: opacity .2s var(--ease); }
 .fx-canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; transition: opacity .5s var(--ease); }

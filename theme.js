@@ -287,6 +287,7 @@
     Object.assign(v, identityVars(t));   // (every region, Hextech too: its crest, ornaments, pattern and click)
     v["--art"] = `url("${SPLASH(t.art)}")`;
     v["--art-pos"] = t.pos;
+    artWaitFor(SPLASH(t.art));
     for (const [k, val] of Object.entries(v)) { root.style.setProperty(k, val); applied.push(k); }
     root.dataset.theme = t.id;
     const meta = document.querySelector('meta[name="theme-color"]');
@@ -298,6 +299,26 @@
     document.querySelectorAll("[data-theme-btn]").forEach(paintButton);
     document.querySelectorAll(".th-tile").forEach((el) => el.classList.toggle("on", el.dataset.theme === t.id));
     document.dispatchEvent(new CustomEvent("acp-theme", { detail: { id: t.id } }));   // (music.js follows)
+  }
+  // The page's own picture shows only once it's whole. Riot's splashes are baseline JPEGs, which a browser
+  // draws top to bottom as they arrive (a first visit, or a theme whose picture took longer than the 1.6 s
+  // apply() waits): until it's decoded its layer stays clear (body.art-wait), then it fades in (body::before's
+  // own .45 s). One already in memory shows at once, with no fade. (The class is on <html>, so it's there
+  // before <body> is; it changes only at the start and with a theme, which restyles everything anyway.)
+  let artWaiting = 0, artWaitN = 0;
+  function artWaitFor(src) {
+    const n = ++artWaitN, img = new Image();
+    img.src = src;
+    if (img.complete && img.naturalWidth) { artWaiting = 0; root.classList.remove("art-wait"); return; }
+    artWaiting = n;
+    root.classList.add("art-wait");
+    const decoded = img.decode ? img.decode() : new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
+    Promise.race([decoded, new Promise((res) => setTimeout(res, 8000))]).catch(() => {}).then(() => {
+      if (artWaiting !== n) return;   // (another theme's picture is the one being waited for now)
+      artWaiting = 0;
+      root.classList.remove("art-wait");   // (one that won't load shows whatever arrived)
+      if (artOn === -1 && artIdx === 0) scheduleArt();   // (the first picture gets its full turn from when it shows)
+    });
   }
   function apply(id, opts = {}) {
     const t = BY_ID[id] || BY_ID.hextech;
@@ -605,6 +626,7 @@
     for (let tries = 1, idx = from; tries < t.arts.length; tries++) {
       idx = (idx + 1) % t.arts.length;
       const id = t.arts[idx], src = SPLASH(id), img = new Image();
+      img.fetchPriority = "low";   // (never ahead of the page's own requests)
       img.src = src;
       try {
         await (img.decode ? img.decode() : new Promise((res, rej) => { img.onload = res; img.onerror = rej; }));
