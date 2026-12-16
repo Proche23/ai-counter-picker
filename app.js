@@ -3198,7 +3198,7 @@ function helperMine() {
 // in champ select once you've locked in (2.4) and during your game (2.7)
 function helperRunes(bd, champ) {
   if (!bd?.page || !META) return null;
-  const mp = !bd.situation && bd.vs_runes?.page ? bd.vs_runes : null, pg = mp ? mp.page : bd.page;   // (this game's page when there is one)
+  const mp = !bd.situation && !bd.counter_page && bd.vs_runes?.page ? bd.vs_runes : null, pg = mp ? mp.page : bd.page;   // (this game's page when there is one)
   const r = (n) => ({ name: n, icon: META.runes[n] || "" });
   return { champ, key: BY_NAME[champ]?.id || "", n: mp ? mp.n : bd.n, games: mp ? mp.page_games : null, vs: mp ? mp.opp : "",
            share: mp ? null : (pg.share ?? null), keystone: r(pg.keystone), prim: (pg.primary_runes || []).map(r),
@@ -3358,15 +3358,18 @@ function myBuildHTML(d) {
     const core = (d.buy_path || []).filter((n) => !(d.boots_ids || []).includes(String(META?.items?.[n]))).slice(0, 2);
     const why = sit.late.filter((x) => x.why).map((x) => `<b>${esc(x.item)}</b>: ${esc(x.why)}`);
     h += `<h3>This game's build</h3><div class="items small">${(d.buy_path || []).map((n) => itemTile(n)).join('<span class="arrow">›</span>')}</div>
-      <p class="muted">After ${core.map(esc).join(" and ")} (the usual first two items), the items${bd.situation && sit.page_changed ? " and the rune page" : ""} follow the pro games most like this one: ${sit.why.map(esc).join(", ")}.${why.length ? ` ${why.join("; ")}.` : ""}${!sit.items_changed && !sit.page_changed && !d.anti_heal?.added ? " Pros built the same way in games like this." : ""}</p>`;
-  } else if (d.anti_heal?.added) {
+      <p class="muted">After ${core.map(esc).join(" and ")} (the usual first two items), the items${bd.situation && sit.page_changed ? " and the rune page" : ""} follow the pro games most like this one: ${sit.why.map(esc).join(", ")}.${why.length ? ` ${why.join("; ")}.` : ""}${!sit.items_changed && !sit.page_changed && !(d.counters || []).some((x) => x.added) ? " Pros built the same way in games like this." : ""}</p>`;
+  } else if ((d.counters || []).some((x) => x.added)) {
     h += `<h3>This game's build</h3><div class="items small">${(d.buy_path || []).map((n) => itemTile(n)).join('<span class="arrow">›</span>')}</div>`;
   }
-  if (d.anti_heal) h += `<p class="mb-fit"><b>Anti-heal:</b> ${esc(d.anti_heal.why)}</p>`;   // (2026-12-15: Thornmail vs Warwick)
-  const matchup = bd.situation ? null : bd.vs_runes;
+  if (d.counters?.length) {   // (2026-12-15) the counters to this enemy team: items, boots, start, runes (counters.py)
+    h += `<div class="mb-fit"><b>Counters this game:</b><ul class="counters">${d.counters.map((x) =>
+      `<li${x.added ? "" : ' class="muted"'}>${esc(x.why)}</li>`).join("")}</ul></div>`;
+  }
+  const matchup = bd.situation || bd.counter_page ? null : bd.vs_runes;
   const page = matchup?.page ? runesHTML({page: matchup.page}) +
     `<p class="muted">This full page appeared in ${matchup.page_games} of ${matchup.n} sampled games against ${esc(matchup.opp)}.</p>` : runesHTML(bd);
-  h += `<div class="mb-grid"><div><div id="mbRuneReference"><h3>${bd.situation ? "Rune page for this game" : matchup?.page ? "Matchup rune page" : "Reference rune page"}</h3>${page}</div>${spellsHTML(bd)}</div><div>${itemsHTML(bd)}${skillsHTML(bd.skills)}</div></div>`;
+  h += `<div class="mb-grid"><div><div id="mbRuneReference"><h3>${bd.situation || bd.counter_page ? "Rune page for this game" : matchup?.page ? "Matchup rune page" : "Reference rune page"}</h3>${page}</div>${spellsHTML(bd)}</div><div>${itemsHTML(bd)}${skillsHTML(bd.skills)}</div></div>`;
   return h;
 }
 

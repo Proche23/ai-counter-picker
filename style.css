@@ -836,6 +836,8 @@ button.mb-champ.on small { color: var(--accent-ink); }
 .mb-enemy b { color: var(--gold-hi); font-weight: 600; }
 .mb-fit { margin: 6px 0 0; padding: 6px 10px; border: 1px solid rgba(63, 210, 138, .32); background: rgba(63, 210, 138, .06); font-size: 13px; }
 .mb-fit b { color: var(--white); }
+.mb-fit ul.counters { margin: 4px 0 0; padding-left: 18px; }
+.mb-fit ul.counters li { margin: 2px 0; }
 .mb-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 8px 28px; align-items: start; }
 .mb-grid > div > h3:first-child { margin-top: 14px; }
 @media (max-width: 900px) { .mb-grid { grid-template-columns: minmax(0, 1fr); } }
