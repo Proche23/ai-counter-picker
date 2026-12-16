@@ -2648,7 +2648,7 @@ async function openTracker() {
 /* ------------------------------------------------------- your build */
 // under the board: click the champion you're playing and get its pro build for this game
 // (runes, spells, items in buying order, skill order; against your lane opponent once they're picked)
-const MB = { key: "", req: 0, data: null, side: null, advice: "", scrolled: "" };
+const MB = { key: "", req: 0, data: null, side: null, advice: "", scrolled: "", live: "" };
 function myBuildPicks() {   // the champions you could be playing: your team's (both teams when you're analysing)
   const sides = S.us ? [S.us] : ["B", "R"];
   return sides.flatMap((side) => (side === "B" ? S.blue : S.red).map((p) => ({ ...p, side })));
@@ -2671,7 +2671,7 @@ function renderMyBuild() {
   const theirRoles = roleMap(other);
   const vs = Object.keys(theirRoles).find((c) => theirRoles[c] === role) || "";
   const enemies = (other === "B" ? S.blue : S.red).map((p) => p.champ);
-  const key = [S.mode, S.rank, cur.side, cur.champ, role, vs, enemies.join(",")].join("|");
+  const key = [S.mode, S.rank, cur.side, cur.champ, role, vs, enemies.join(","), MB.live].join("|");
   if (key === MB.key) return updateBuildAdvice();
   MB.key = key;
   MB.data = null;
@@ -2679,7 +2679,7 @@ function renderMyBuild() {
   $("#mbBody").textContent = "";
   const req = ++MB.req;
   $("#mbBody").classList.add("loading");
-  const q = new URLSearchParams({ name: cur.champ, role, vs, enemies: enemies.join(",") })   // (pro builds, on the Ranked Ladder too);
+  const q = new URLSearchParams({ name: cur.champ, role, vs, enemies: enemies.join(","), ...(MB.live ? { live: MB.live } : {}) })   // (pro builds, on the Ranked Ladder too);
   fetch(`/api/my-build?${q}`).then((r) => r.json()).then((d) => {
     if (req !== MB.req) return;   // a newer click or pick came in meanwhile
     MB.data = d;
@@ -2983,6 +2983,19 @@ function goldPlan(d, me, item) {
 // enemy's damage as the game goes (lateNeeds counts who's fed). [{item, kind, rate, why}], the most bought first.
 const REACT_WHO = { marksman: "marksmen", tank: "tanks", AD: "AD fighters and assassins", AP: "mages" };
 const REACT_WORD = { healers: ["healer", "healers"], tanks: ["tank", "tanks"], magic: ["mostly magic damage"], physical: ["mostly physical damage"] };
+// (2026-12-15) the enemy team's tanks and healers counting what they've bought in this game (the same reading as
+// reactNow: 2+ armor/magic-resist-and-health items make a tank, a life steal or omnivamp item a healer), as
+// "tanks,healers" for my_build's live; "" while nobody has (the draft's own count stands).
+function liveTeam(d, player, players) {
+  const fl = d?.item_flags || {};
+  let tanks = 0, heals = 0;
+  for (const p of players.filter((x) => x.side !== player.side)) {
+    const its = (p.items || []).map(String);
+    if (its.filter((i) => fl[i] === "tank").length >= 2) tanks++;
+    if (its.some((i) => fl[i] === "ls")) heals++;
+  }
+  return tanks || heals ? `${tanks},${heals}` : "";
+}
 function reactNow(d, player, players) {
   const rx = d?.react;
   if (!rx?.items?.length || !META) return [];
@@ -3185,7 +3198,7 @@ function helperMine() {
 // in champ select once you've locked in (2.4) and during your game (2.7)
 function helperRunes(bd, champ) {
   if (!bd?.page || !META) return null;
-  const mp = bd.vs_runes?.page ? bd.vs_runes : null, pg = mp ? mp.page : bd.page;
+  const mp = !bd.situation && bd.vs_runes?.page ? bd.vs_runes : null, pg = mp ? mp.page : bd.page;   // (this game's page when there is one)
   const r = (n) => ({ name: n, icon: META.runes[n] || "" });
   return { champ, key: BY_NAME[champ]?.id || "", n: mp ? mp.n : bd.n, games: mp ? mp.page_games : null, vs: mp ? mp.opp : "",
            share: mp ? null : (pg.share ?? null), keystone: r(pg.keystone), prim: (pg.primary_runes || []).map(r),
@@ -3294,6 +3307,8 @@ function updateBuildAdvice() {
   if (player) {
     const me = withSeenBoots(d, player, game.time);   // (boots bought stay bought, also in the role-quest slot)
     const players = game.players.map((p) => (p === player ? me : p));
+    const live = liveTeam(d, me, players);   // (enemies gone tanky or onto life steal: this game's later items again)
+    if (live !== MB.live) { MB.live = live; return renderMyBuild(); }
     const buy = liveBuy(d, me, players);
     if (buy) html += `<h3>Next shop target</h3><div class="buyrow">${itemTile(buy.item)}<p>${esc(buy.why)}</p></div>`;
     const plays = me.me ? nextPlays(d, me, game, buy) : [];   // (2.7: what to do now, as the helper shows it; yours only)
@@ -3301,6 +3316,9 @@ function updateBuildAdvice() {
     if (me.me && me.boots) html += `<div class="bootcheck${me.boots.has ? " on" : ""}"><span>${esc(bootsWords(me.boots))}</span><button type="button" data-boots="${me.boots.has ? "no" : "yes"}">${me.boots.has ? "I don't have them" : "I have them"}</button></div>`;
     html += `<h3>Runes equipped</h3><p>${player.runes?.length ? player.runes.map(esc).join(" · ") : "Waiting for rune details from League."}</p>`;
     helperItems(d, me, buy);
+  } else if (!game && MB.live) {   // (the game is over: the build goes back to the draft's)
+    MB.live = "";
+    return renderMyBuild();
   } else if (!game && d.draft_rune) {
     html = `<h3>Draft keystone</h3><div class="rune key">${img(runeImg(d.draft_rune.name), "")}${esc(d.draft_rune.name)}</div><p>${esc(d.draft_rune.why)}</p>`;
   }
@@ -3335,10 +3353,17 @@ function myBuildHTML(d) {
     h += `<p class="mb-enemy"><b>Enemy team${en.n < 5 ? ` (${en.n} of 5 picked)` : ""}:</b> ${bits.join(" · ")}</p>`;
     if (d.fits?.length) h += `<p class="mb-fit">Good buys this game: ${d.fits.map((f) => `<b>${esc(f.item)}</b> (they have ${esc(f.why)})`).join(", ")}</p>`;
   }
-  const matchup = bd.vs_runes;
+  const sit = d.situation;
+  if (sit) {   // (2026-12-15) this game's runes and later items: the pro games most like this one
+    const core = (d.buy_path || []).filter((n) => !(d.boots_ids || []).includes(String(META?.items?.[n]))).slice(0, 2);
+    const why = sit.late.filter((x) => x.why).map((x) => `<b>${esc(x.item)}</b>: ${esc(x.why)}`);
+    h += `<h3>This game's build</h3><div class="items small">${(d.buy_path || []).map((n) => itemTile(n)).join('<span class="arrow">›</span>')}</div>
+      <p class="muted">After ${core.map(esc).join(" and ")} (the usual first two items), the items${bd.situation && sit.page_changed ? " and the rune page" : ""} follow the pro games most like this one: ${sit.why.map(esc).join(", ")}.${why.length ? ` ${why.join("; ")}.` : ""}${!sit.items_changed && !sit.page_changed ? " Pros built the same way in games like this." : ""}</p>`;
+  }
+  const matchup = bd.situation ? null : bd.vs_runes;
   const page = matchup?.page ? runesHTML({page: matchup.page}) +
     `<p class="muted">This full page appeared in ${matchup.page_games} of ${matchup.n} sampled games against ${esc(matchup.opp)}.</p>` : runesHTML(bd);
-  h += `<div class="mb-grid"><div><div id="mbRuneReference"><h3>${matchup?.page ? "Matchup rune page" : "Reference rune page"}</h3>${page}</div>${spellsHTML(bd)}</div><div>${itemsHTML(bd)}${skillsHTML(bd.skills)}</div></div>`;
+  h += `<div class="mb-grid"><div><div id="mbRuneReference"><h3>${bd.situation ? "Rune page for this game" : matchup?.page ? "Matchup rune page" : "Reference rune page"}</h3>${page}</div>${spellsHTML(bd)}</div><div>${itemsHTML(bd)}${skillsHTML(bd.skills)}</div></div>`;
   return h;
 }
 
