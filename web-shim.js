@@ -6,7 +6,7 @@
    browser. Following the League client, the tracker window and Riot look-ups need the PC. */
 (() => {
   const realFetch = window.fetch.bind(window);
-  const V = "0e3b4f4a58";   // (build_web.py: this build's stamp, so a browser never mixes files from two builds)
+  const V = "35145592ee";   // (build_web.py: this build's stamp, so a browser never mixes files from two builds)
   const BASE = new URL(".", document.currentScript?.src || location.href);   // where the site's files are
   const file = (p) => `${new URL(p, BASE).href}?v=${V}`;
   const STATIC = { "/api/meta": "data/meta.json", "/api/lab": "data/lab.json", "/api/lab_games": "data/lab_games.json" };
@@ -368,6 +368,68 @@
     return engine("POST", "/api/mystats-compare", "", JSON.stringify({ state: st, role, count, stale, why }), 60000);
   }
 
+  // ---- after a game: one game from your match history and its whole timeline (through the helper), turned into
+  // the game's graph by the engine here (acp/aftergame.py). id: the game, or "latest" (the newest game started
+  // after `since`, ms). A game's timeline doesn't change, so the answer is kept for this visit.
+  const AG = new Map();
+  const AG_EVENTS = { CHAMPION_KILL: ["killerId", "victimId", "assistingParticipantIds", "position"],
+    ELITE_MONSTER_KILL: ["killerId", "killerTeamId", "monsterType", "monsterSubType"],
+    BUILDING_KILL: ["teamId", "buildingType", "towerType", "laneType", "killerId"], TURRET_PLATE_DESTROYED: ["teamId", "laneType"],
+    DRAGON_SOUL_GIVEN: ["teamId", "name"], CHAMPION_SPECIAL_KILL: ["killType", "killerId"], GAME_END: ["winningTeam"],
+    ITEM_PURCHASED: ["participantId", "itemId"], ITEM_UNDO: ["participantId", "beforeId", "afterId"] };
+  function trimWholeTimeline(tl) {   // (the same cut as aftergame.trim_timeline: every minute, the events the graph reads)
+    if (!tl || !Array.isArray(tl.frames)) return null;
+    const KEEP = ["totalGold", "xp", "minionsKilled", "jungleMinionsKilled", "level"];
+    return { frames: tl.frames.map((fr) => {
+      const pf = {};
+      for (const [pid, f] of Object.entries(fr?.participantFrames || {})) {
+        const o = {};
+        KEEP.forEach((k) => { if (f?.[k] != null) o[k] = f[k]; });
+        pf[pid] = o;
+      }
+      const events = (fr?.events || []).filter((e) => AG_EVENTS[e?.type]).map((e) => {
+        const o = { type: e.type, timestamp: e.timestamp };
+        AG_EVENTS[e.type].forEach((k) => { if (e[k] != null) o[k] = e[k]; });
+        return o;
+      });
+      return { timestamp: fr?.timestamp, participantFrames: pf, events };
+    }) };
+  }
+  async function afterGame(params) {
+    let id = String(params.get("id") || "latest").replace("client-", "");
+    if (id !== "latest" && !/^\d{1,15}$/.test(id)) return json({ error: "no such game" }, 400);
+    if (AG.has(id)) return json(AG.get(id));
+    let ping;
+    try { ping = await helperGet("/ping", 4000); } catch (e) {
+      return json({ error: "Start the League helper (the League button at the top) and open League: the graph reads the game through it.", no_helper: true }, 409);
+    }
+    if (olderThan(ping.helper, MS_NEED)) {
+      return json({ error: `Your League helper is version ${ping.helper}; the game graph needs ${MS_NEED} or newer. Get the new one with the League button at the top.`, old_helper: true }, 409);
+    }
+    try {
+      const me = await helperGet("/me");
+      if (!me.client || !me.data?.puuid) return json({ error: "Open League (and sign in): the graph reads the game from its match history.", no_client: true }, 409);
+      if (id === "latest") {
+        const since = Number(params.get("since")) || 0;
+        const h = await helperGet("/history?beg=0&end=4");
+        const rift = (QUEUE_IDS.all || []);
+        const g = (h?.data?.games?.games || []).filter((x) => rift.includes(Number(x.queueId)) && (x.gameCreation || 0) >= since)
+          .sort((a, b) => (b.gameCreation || 0) - (a.gameCreation || 0))[0];
+        if (!g) return json({ error: "League hasn't put that game in your match history yet: try again in a minute.", not_yet: true }, 404);
+        id = String(g.gameId);
+        if (AG.has(id)) return json(AG.get(id));
+      }
+      const game = await helperGet(`/game/${id}`);
+      const tl = await helperGet(`/timeline/${id}`, 30000).catch(() => null);
+      const res = await engine("POST", "/api/aftergame-parse", "", JSON.stringify({ raw: { me: me.data, game: game?.data, timeline: trimWholeTimeline(tl?.data) } }), 60000);
+      const body = await res.json();
+      if (res.ok) AG.set(id, body);
+      return json(body, res.status);
+    } catch (e) {
+      return json({ error: `Couldn't read that game through the League helper (${e.message || e}): is it still running?`, no_helper: true }, 409);
+    }
+  }
+
   // ---- the Ranked Ladder: LoLalytics' ranked statistics at your rank. A website can't read another site, so
   // the League helper on this PC (2.0 and later) reads each page it needs from LoLalytics (a lane's tier list, a
   // champion's counters) at LoLalytics' pace: one at a time, 2.5 s apart, at most 150 an hour, nothing for 15
@@ -560,6 +622,11 @@
     if (path === "/api/my-pool") return json({ riot_id: null, games: 0, main_role: null, roles: {}, web: true });   // (the same as the engine's answer here, without waiting for it: the board draws at once)
     if (path === "/api/mystats") {   // (one look-up at a time: a role switch waits for a read that's under way)
       const run = MS.chain.then(() => myStats(url.searchParams));
+      MS.chain = run.catch(() => {});
+      return run;
+    }
+    if (path === "/api/aftergame") {   // (in turn with My Stats: the helper answers one thing at a time)
+      const run = MS.chain.then(() => afterGame(url.searchParams));
       MS.chain = run.catch(() => {});
       return run;
     }

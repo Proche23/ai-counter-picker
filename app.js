@@ -358,6 +358,7 @@ async function loadSolo() {   // every rank's games and the lab's findings (agai
 }
 
 const STATS_HELP = { champImg: (n) => champImg(n), league: () => openLeague() };   // (what My Stats borrows from the board)
+window.ACPAfterGame?.setHelp(STATS_HELP);   // (and the after-game graph)
 function pageLink(a) {   // a header link to this page's own tabs: "pro" (Draft), "stats" (My Stats) or null
   const href = a?.getAttribute("href") || "";
   return /^\.?\/#stats$/.test(href) ? "stats" : (href === "/" || href === "./") ? "pro" : null;
@@ -1604,7 +1605,8 @@ async function openProfile(name, role = null) {
   } catch (e) { body.innerHTML = "<p>Couldn't load the profile.</p>"; }
 }
 function closeProfile() {
-  $("#modal").classList.remove("open", "league-modal");
+  window.ACPAfterGame?.close();   // (the after-game graph: stop waiting for League to save the game)
+  $("#modal").classList.remove("open", "league-modal", "ag-modal");
   LG.open = false;
   clearInterval(LG.timer);
   if (!TOUCH.matches) $("#champInput").focus({ preventScroll: true });   // (no jump: the draft at the top stays in view)
@@ -2156,6 +2158,18 @@ async function clientLoop() {
   }
 }
 
+// After a game the board saw being played: a note at the bottom offers the game's graph (where it shifted and why,
+// aftergame.js). Only a note: nothing opens by itself. `since`: the game was created a little before it started.
+const AGW = { started: 0 };
+function afterGameWatch(st) {
+  const ph = st.status === "on" ? st.phase || "" : "";
+  if (["GameStart", "InProgress", "Reconnect"].includes(ph)) { if (!AGW.started) AGW.started = Date.now(); return; }
+  if (!AGW.started || !["WaitingForStats", "PreEndOfGame", "EndOfGame"].includes(ph)) { if (ph && ph !== "None") AGW.started = 0; return; }
+  const since = AGW.started - 20 * 60000;
+  AGW.started = 0;
+  if (window.ACPAfterGame) toast("Game over. See where it shifted, and why.", { action: "Game graph", run: () => window.ACPAfterGame.open("latest", since), ms: 30000 });
+}
+
 function applyClient(st, force = false) {
   CL.st = st;
   // the Ranked Ladder starts at your own solo queue rank, once per account (a rank you choose yourself stays)
@@ -2169,6 +2183,7 @@ function applyClient(st, force = false) {
   }
   CL.cs = st.status === "on" && st.phase === "ChampSelect" && st.champ_select ? st.champ_select : null;
   CL.game = st.status === "on" && st.game ? st.game : null;
+  afterGameWatch(st);
   window.ACPFx?.setInGame(!!CL.game);   // (your game is on: the particles and the art turns rest until it ends)
   document.dispatchEvent(new CustomEvent("acp-client", { detail: { phase: st.status === "on" ? st.phase || "" : "" } }));   // (music.js rests in champ select)
   renderClient();

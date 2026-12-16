@@ -218,12 +218,13 @@
 
   function games(r) {
     if (!r.recent?.length) return "";
-    const head = "<tr><th>Date</th><th>Champion</th><th>Result</th><th>K / D / A</th><th>CS / min</th><th>Gold lead @15</th><th>Damage / min</th><th>Vision / min</th><th>Kill part.</th><th>Length</th></tr>";
+    const graph = !!window.ACPAfterGame;
+    const head = `<tr><th>Date</th><th>Champion</th><th>Result</th><th>K / D / A</th><th>CS / min</th><th>Gold lead @15</th><th>Damage / min</th><th>Vision / min</th><th>Kill part.</th><th>Length</th>${graph ? "<th><span class=\"sr-only\">Game graph</span></th>" : ""}</tr>`;
     const rows = r.recent.map((g) => `<tr><td>${esc(day(g.date))}${g.queue ? `<div class="muted">${esc(g.queue)}</div>` : ""}</td>
       <td><span class="ms-ch">${img(g.champ)}<span>${esc(g.champ)}${g.opp ? `<small class="muted">vs ${esc(g.opp)}</small>` : ""}</span></span></td>
       <td class="${g.win ? "ms-win" : "ms-loss"}">${g.win ? "Win" : "Loss"}</td><td>${g.k} / ${g.d} / ${g.a}</td>
       <td>${fmt(g.cspm, "f1")}</td><td>${fmt(g.gd15, "sgn0")}</td><td>${fmt(g.dpm, "f0")}</td><td>${fmt(g.vspm, "f2")}</td><td>${fmt(g.kp, "pct")}</td>
-      <td>${Math.round(g.length)} min</td></tr>`).join("");
+      <td>${Math.round(g.length)} min</td>${graph ? `<td><button type="button" class="ms-graph" data-ag="${esc(g.id)}" title="Where this game shifted, and why: your win chance minute by minute">Graph</button></td>` : ""}</tr>`).join("");
     return `<article class="card ms-wide"><h2>Your games<small>as ${esc(ROLE_NAME[r.role] || r.role)}, newest first</small></h2>
       <div class="ms-scroll"><table class="ms-table">${head}${rows}</table></div></article>`;
   }
@@ -269,6 +270,7 @@
     if (b.dataset.role) { if (b.dataset.role !== st.res?.role) { st.role = b.dataset.role; save(); load(); } return; }
     if (b.dataset.act === "refresh") return load(true);
     if (b.dataset.act === "league") return st.h.league?.();
+    if (b.dataset.ag) return window.ACPAfterGame?.open(b.dataset.ag);
   });
 
   window.ACPMyStats = {
