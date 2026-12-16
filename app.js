@@ -3358,8 +3358,11 @@ function myBuildHTML(d) {
     const core = (d.buy_path || []).filter((n) => !(d.boots_ids || []).includes(String(META?.items?.[n]))).slice(0, 2);
     const why = sit.late.filter((x) => x.why).map((x) => `<b>${esc(x.item)}</b>: ${esc(x.why)}`);
     h += `<h3>This game's build</h3><div class="items small">${(d.buy_path || []).map((n) => itemTile(n)).join('<span class="arrow">›</span>')}</div>
-      <p class="muted">After ${core.map(esc).join(" and ")} (the usual first two items), the items${bd.situation && sit.page_changed ? " and the rune page" : ""} follow the pro games most like this one: ${sit.why.map(esc).join(", ")}.${why.length ? ` ${why.join("; ")}.` : ""}${!sit.items_changed && !sit.page_changed ? " Pros built the same way in games like this." : ""}</p>`;
+      <p class="muted">After ${core.map(esc).join(" and ")} (the usual first two items), the items${bd.situation && sit.page_changed ? " and the rune page" : ""} follow the pro games most like this one: ${sit.why.map(esc).join(", ")}.${why.length ? ` ${why.join("; ")}.` : ""}${!sit.items_changed && !sit.page_changed && !d.anti_heal?.added ? " Pros built the same way in games like this." : ""}</p>`;
+  } else if (d.anti_heal?.added) {
+    h += `<h3>This game's build</h3><div class="items small">${(d.buy_path || []).map((n) => itemTile(n)).join('<span class="arrow">›</span>')}</div>`;
   }
+  if (d.anti_heal) h += `<p class="mb-fit"><b>Anti-heal:</b> ${esc(d.anti_heal.why)}</p>`;   // (2026-12-15: Thornmail vs Warwick)
   const matchup = bd.situation ? null : bd.vs_runes;
   const page = matchup?.page ? runesHTML({page: matchup.page}) +
     `<p class="muted">This full page appeared in ${matchup.page_games} of ${matchup.n} sampled games against ${esc(matchup.opp)}.</p>` : runesHTML(bd);
