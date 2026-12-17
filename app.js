@@ -1965,7 +1965,8 @@ function stdNote(bd) {
   const own = s.from_role ? `${esc(bd.champion)}'s ${esc(ROLE_NAME[s.from_role] || s.from_role)} build (${s.from_n} pro games)` : "";
   const like = s.like ? `${esc(s.like)} (${s.like_n} pro games)` : "";
   const parts = own && like
-    ? (s.runes_from_like ? `items and skill order from ${own}; runes, summoner spells and starting items from ${like}`
+    ? (s.items_from_like ? `skill order from ${own}; runes, summoner spells and items from ${like}`   // (a support's build for a lane, or the reverse: its items don't fit)
+       : s.runes_from_like ? `items and skill order from ${own}; runes, summoner spells and starting items from ${like}`
                          : `runes, items and skill order from ${own}; the level-1 spot from ${like}`)
     : own ? `from ${own}` : `what ${like} run (no pro has played ${esc(bd.champion)} yet, so there's no skill order)`;
   return `<p class="muted std-note">No pro games of ${esc(bd.champion)} as ${esc(ROLE_NAME[bd.role] || bd.role)} yet, so this is the standard build: ${parts}.</p>`;
