@@ -45,7 +45,7 @@
     const name = (c, hover) => (c ? `<b>${esc(c)}</b>${hover ? '<small class="mu-hov">hover</small>' : ""}` : '<span class="mu-none">not picked</span>');
 
     // ---- lanes
-    const lanes = mu.lanes.map((ln) => {
+    const lanes = (mu.lanes || []).map((ln) => {
       const a = ln[L], b = ln[R], ha = ln.hover?.[L], hb = ln.hover?.[R];
       const has = ln.p != null;
       const p = has ? left(ln.p) : null;
@@ -73,14 +73,14 @@
     }).join("");
 
     // ---- every pair: rows = your champions, columns = theirs
-    const rows = flip ? mu.cols : mu.rows, cols = flip ? mu.rows : mu.cols;
-    const cell = (i, j) => (flip ? mu.grid[j][i] : mu.grid[i][j]);
+    const rows = (flip ? mu.cols : mu.rows) || [], cols = (flip ? mu.rows : mu.cols) || [];
+    const cell = (i, j) => (flip ? mu.grid?.[j]?.[i] : mu.grid?.[i]?.[j]) || { p: 0.5, n: 0 };
     const grid = `<table class="mu-grid"><thead><tr><th></th>${cols.map((c) => `<th title="${esc(c.champ)}">${pt(c.champ, c.hover)}<span>${esc(c.champ)}</span></th>`).join("")}</tr></thead>
       <tbody>${rows.map((r, i) => `<tr><th title="${esc(r.champ)}">${pt(r.champ, r.hover)}<span>${esc(r.champ)}</span></th>${cols.map((c, j) => {
         const x = cell(i, j), p = left(x.p), tot = x.n + (x.other || 0);
         return `<td style="${shade(p, L, R)}" title="${esc(r.champ)} vs ${esc(c.champ)}: ${esc(SIDE[L])} wins ${pct(p)}${tot ? ` · ${evidence(rec(x.record), x.n, x.other)}` : " · no pro games yet"}">${pct(p)}<small>${tot ? tot : "-"}</small></td>`;
       }).join("")}</tr>`).join("")}</tbody></table>`;
-    const fx = left(mu.effect + 0.5) - 0.5;
+    const fx = left((mu.effect || 0) + 0.5) - 0.5;
     const top = (side) => (mu.best?.[side] || []).map((x) => {
       const a = side === "B" ? x.B : x.R, b = side === "B" ? x.R : x.B, p = side === "B" ? x.p : 1 - x.p;
       return `<span class="mu-top s-${side}"><b>${esc(a)}</b> over ${esc(b)} <span>${pct(p)}</span></span>`;

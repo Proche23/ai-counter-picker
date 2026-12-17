@@ -1419,17 +1419,20 @@
     hint();
     paint();
   }
+  function hush() {   // the orchestra fades out (no click), then its audio thread rests
+    const g = master.gain, now = ctx.currentTime;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.linearRampToValueAtTime(0, now + 0.5);
+    setTimeout(() => { if (!playing && ctx.state === "running") ctx.suspend().catch(() => {}); }, 650);
+  }
   function pause() {
     clearInterval(timer);
     timer = 0;
     riotPause();
     if (!ctx || !playing) { playing = false; return paint(); }
     playing = false;
-    const g = master.gain, now = ctx.currentTime;
-    g.cancelScheduledValues(now);
-    g.setValueAtTime(g.value, now);
-    g.linearRampToValueAtTime(0, now + 0.5);
-    setTimeout(() => { if (!playing && ctx.state === "running") ctx.suspend().catch(() => {}); }, 650);
+    hush();
     paint();
   }
   const update = () => (allowed() ? play() : pause());
@@ -1539,7 +1542,7 @@
   async function riotPlay() {
     if (src !== "riot" || !allowed()) return paint();
     yt.held = false;
-    if (ctx && playing) { playing = false; clearInterval(timer); master.gain.setValueAtTime(0, ctx.currentTime); }   // (the orchestra rests)
+    if (ctx && playing) { playing = false; clearInterval(timer); timer = 0; hush(); }   // (the orchestra rests)
     const card = riotCard();
     card.hidden = false;
     riotTitle();
@@ -1638,7 +1641,8 @@
       b.classList.toggle("live", playing || yt.playing);
       b.setAttribute("aria-pressed", String(on));
       b.setAttribute("aria-expanded", String(!!popEl && popFor === b));
-      b.innerHTML = `<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${NOTE}${on ? "" : OFF}</svg><span class="mu-label">Music</span>`;
+      const html = `<svg class="i" viewBox="0 0 16 16" aria-hidden="true">${NOTE}${on ? "" : OFF}</svg><span class="mu-label">Music</span>`;
+      if (b._muHtml !== html) { b.innerHTML = html; b._muHtml = html; }   // (paint runs on clicks and keys: the icon is rebuilt only when it changes)
       if (popEl && popFor === b) {   // (its tip would cover the open panel)
         b.removeAttribute("title");
         delete b.dataset.tip;
@@ -1826,9 +1830,13 @@
     if (!on) return;
     if (!ours) ours = true;
     if (!playing) play();
+    // (playing, but the browser or the system put the audio to sleep (a device change, an interruption): this
+    // click is the one that may wake it; the notes carry on from here)
+    else if (ctx && src === "orchestra" && ctx.state !== "running" && ctx.state !== "closed") ctx.resume().catch(() => {});
   };
   for (const ev of ["pointerdown", "pointerup", "keydown"]) document.addEventListener(ev, wake, { passive: true, capture: true });   // (a tap counts on its way up)
-  document.addEventListener("visibilitychange", update);
+  // (going to the background: the notes put ahead at once reach the longer look-ahead, before the timers slow down)
+  document.addEventListener("visibilitychange", () => { update(); if (playing) tick(); });
   document.addEventListener("acp-ingame", () => { update(); paint(); });
   document.addEventListener("acp-client", (e) => {   // (app.js: what your League client is doing)
     const cs = e.detail?.phase === "ChampSelect";

@@ -6,7 +6,7 @@
    browser. Following the League client, the tracker window and Riot look-ups need the PC. */
 (() => {
   const realFetch = window.fetch.bind(window);
-  const V = "5079421ccc";   // (build_web.py: this build's stamp, so a browser never mixes files from two builds)
+  const V = "7a6466724e";   // (build_web.py: this build's stamp, so a browser never mixes files from two builds)
   const BASE = new URL(".", document.currentScript?.src || location.href);   // where the site's files are
   const file = (p) => `${new URL(p, BASE).href}?v=${V}`;
   const STATIC = { "/api/meta": "data/meta.json", "/api/lab": "data/lab.json", "/api/lab_games": "data/lab_games.json" };
@@ -33,22 +33,38 @@
         if (m.fatal) { state.error = m.fatal; banner(); reject(new Error(m.fatal)); return; }
         const w = waiting.get(m.id);
         if (w) { waiting.delete(m.id); w(m.out); }
+        if (m.crashed) restart("the engine crashed");   // (Pyodide itself broke: a fresh one answers from now on)
       };
-      worker.onerror = (e) => { state.error = e.message || "the engine didn't start"; banner(); reject(new Error(state.error)); };
+      worker.onerror = (e) => {
+        if (state.done) { e.preventDefault?.(); restart("the engine crashed"); return; }   // (after it started: nothing waits forever)
+        state.error = e.message || "the engine didn't start"; banner(); reject(new Error(state.error));
+      };
     });
     ready.catch(() => {});
     return ready;
   }
-  async function engine(method, path, query, body, timeout = 0) {   // (timeout: restart the engine if it never answers)
+  // the worker's answer is webapi.handle's text, {"status": N, "body": ...}: the body is handed on as it is
+  // (not parsed and written again here: the page reads it once), or parsed the old way if it looks different
+  const HEAD = /^\{"status": (\d{3}), "body": /;
+  function answer(out) {
+    const m = HEAD.exec(out);
+    if (m && out.endsWith("}")) return new Response(out.slice(m[0].length, -1), { status: Number(m[1]), headers: { "Content-Type": "application/json" } });
+    const r = JSON.parse(out);
+    return json(r.body, r.status);
+  }
+  // timeout: restart the engine if it never answers (by default after 3 minutes: Python stuck in a loop, or
+  // the worker gone without a word, would otherwise leave the page waiting for good)
+  async function engine(method, path, query, body, timeout = 180000) {
     try { await boot(); } catch (e) { return json({ error: `The engine couldn't start in this browser (${e.message}). Reload the page to try again.` }, 503); }
     const id = ++n;
+    let timer = 0;
     const out = await new Promise((resolve) => {
       waiting.set(id, resolve);
       worker.postMessage({ id, method, path, query, body });
-      if (timeout) setTimeout(() => { if (waiting.has(id)) restart("the engine stopped answering"); }, timeout);
+      if (timeout) timer = setTimeout(() => { if (waiting.has(id)) restart("the engine stopped answering"); }, timeout);
     });
-    const r = JSON.parse(out);
-    return json(r.body, r.status);
+    clearTimeout(timer);
+    return answer(out);
   }
   function restart(why) {   // the engine crashed or got stuck: answer everything waiting on it, and start it again
     try { worker?.terminate(); } catch (e) { /* already gone */ }

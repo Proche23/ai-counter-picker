@@ -70,12 +70,15 @@
     if (role) q.set("role", role);
     if (fresh) q.set("fresh", "1");
     let r = null, data = {};
+    const ctl = typeof AbortController === "function" ? new AbortController() : null;
+    const limit = setTimeout(() => ctl?.abort(), 180000);   // a stuck helper or client must not leave it loading forever
     try {
-      r = await fetch(`/api/mystats?${q}`, { cache: "no-store" });
+      r = await fetch(`/api/mystats?${q}`, { cache: "no-store", signal: ctl?.signal });
       data = (await r.json().catch(() => null)) || {};
     } catch (e) {
-      data = { error: `Couldn't load your stats (${e.message || e}).` };
-    }
+      data = { error: e.name === "AbortError" ? "League took too long to answer (3 minutes). Try again, or pick fewer games."
+        : `Couldn't load your stats (${e.message || e}).` };
+    } finally { clearTimeout(limit); }
     if (seq !== st.seq) return;   // (a newer look-up took over)
     st.loading = false;
     if (r?.ok && data.groups && data.queue === queue && data.count === count) {
@@ -103,7 +106,7 @@
   function status() {
     const r = st.res, e = st.error;
     if (st.loading) {
-      const queue = QUEUES.find(([id]) => id === st.queue)[1];
+      const queue = (QUEUES.find(([id]) => id === st.queue) || QUEUES[0])[1];
       return `<div class="ms-status" role="status"><i class="spin-inline" aria-hidden="true"></i>Loading ${esc(queue)} from League…</div>`;
     }
     if (e) {
@@ -139,7 +142,7 @@
     const list = Object.entries(r.roles || {});
     if (list.length < 2) return "";
     return `<div class="ms-roles"><span class="field-name">Role</span><div class="seg mid" role="group" aria-label="Role">${list.map(([role, n]) =>
-      `<button type="button" data-role="${role}" class="${role === r.role ? "on" : ""}" aria-pressed="${role === r.role}">${esc(ROLE_NAME[role] || role)} <small>${n}</small></button>`).join("")}</div></div>`;
+      `<button type="button" data-role="${esc(role)}" class="${role === r.role ? "on" : ""}" aria-pressed="${role === r.role}">${esc(ROLE_NAME[role] || role)} <small>${n}</small></button>`).join("")}</div></div>`;
   }
 
   function rowsByKey(r) {
@@ -157,21 +160,23 @@
     };
     return `<div class="ms-summary">
       <article class="card ms-best"><h2>Your strengths</h2><p class="muted">Where you're closest to (or past) pro ${esc(r.role_word)}</p>
-        <ul>${r.best.map(item).join("") || `<li class="v-info"><span class="ms-sl">No stat at pro level yet: the closest ones are in the lists below.</span></li>`}</ul></article>
+        <ul>${(r.best || []).map(item).join("") || `<li class="v-info"><span class="ms-sl">No stat at pro level yet: the closest ones are in the lists below.</span></li>`}</ul></article>
       <article class="card ms-worst"><h2>Biggest gaps</h2><p class="muted">Where pro ${esc(r.role_word)} pull furthest ahead</p>
-        <ul>${r.worst.map(item).join("") || `<li class="v-info"><span class="ms-sl">No big gaps: every stat is close to the pros'.</span></li>`}</ul></article>
+        <ul>${(r.worst || []).map(item).join("") || `<li class="v-info"><span class="ms-sl">No big gaps: every stat is close to the pros'.</span></li>`}</ul></article>
     </div>`;
   }
 
   function bar(x, r) {
     const band = x.band || [];
     const vals = [x.you, x.pro, ...band].filter((v) => v != null && Number.isFinite(v));
+    if (!vals.length) return '<span class="ms-bar" aria-hidden="true"></span>';
+    const has = (v) => v != null && Number.isFinite(v);
     let lo = Math.min(...vals), hi = Math.max(...vals);
     const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1;
     lo -= pad; hi += pad;
     const at = (v) => `${(((v - lo) / (hi - lo)) * 100).toFixed(1)}%`;
-    const bandEl = band.length === 2 ? `<i class="band" style="left:${at(band[0])};width:calc(${at(band[1])} - ${at(band[0])})"></i>` : "";
-    return `<span class="ms-bar" aria-hidden="true">${bandEl}<i class="pro" style="left:${at(x.pro)}"></i><i class="you" style="left:${at(x.you)}"></i></span>`;
+    const bandEl = band.length === 2 && has(band[0]) && has(band[1]) ? `<i class="band" style="left:${at(band[0])};width:calc(${at(band[1])} - ${at(band[0])})"></i>` : "";
+    return `<span class="ms-bar" aria-hidden="true">${bandEl}${has(x.pro) ? `<i class="pro" style="left:${at(x.pro)}"></i>` : ""}${has(x.you) ? `<i class="you" style="left:${at(x.you)}"></i>` : ""}</span>`;
   }
 
   function row(x, r) {
@@ -224,7 +229,7 @@
       <td><span class="ms-ch">${img(g.champ)}<span>${esc(g.champ)}${g.opp ? `<small class="muted">vs ${esc(g.opp)}</small>` : ""}</span></span></td>
       <td class="${g.win ? "ms-win" : "ms-loss"}">${g.win ? "Win" : "Loss"}</td><td>${g.k} / ${g.d} / ${g.a}</td>
       <td>${fmt(g.cspm, "f1")}</td><td>${fmt(g.gd15, "sgn0")}</td><td>${fmt(g.dpm, "f0")}</td><td>${fmt(g.vspm, "f2")}</td><td>${fmt(g.kp, "pct")}</td>
-      <td>${Math.round(g.length)} min</td>${graph ? `<td><button type="button" class="ms-graph" data-ag="${esc(g.id)}" title="Where this game shifted, and why: your win chance minute by minute">Graph</button></td>` : ""}</tr>`).join("");
+      <td>${Number.isFinite(g.length) ? `${Math.round(g.length)} min` : "–"}</td>${graph ? `<td><button type="button" class="ms-graph" data-ag="${esc(g.id)}" title="Where this game shifted, and why: your win chance minute by minute">Graph</button></td>` : ""}</tr>`).join("");
     return `<article class="card ms-wide"><h2>Your games<small>as ${esc(ROLE_NAME[r.role] || r.role)}, newest first</small></h2>
       <div class="ms-scroll"><table class="ms-table">${head}${rows}</table></div></article>`;
   }

@@ -204,7 +204,7 @@ function drawMonths(lab) {
     const i = Math.max(0, Math.min(data.length - 1, Math.round(((e.clientX - r.left - P.l) / (W - P.l - P.r)) * (data.length - 1))));
     const [m, v] = data[i];
     xh.setAttribute("x1", x(i)); xh.setAttribute("x2", x(i)); xh.setAttribute("opacity", "0.7");
-    tip.innerHTML = `<b>${m}</b> · ${v.games} games<br>` + SERIES.map(([k, c, l]) => `<span style="color:${c}">●</span> ${l}: ${pct(v[k], 1)}`).join("<br>");
+    tip.innerHTML = `<b>${esc(m)}</b> · ${v.games} games<br>` + SERIES.map(([k, c, l]) => `<span style="color:${c}">●</span> ${l}: ${pct(v[k], 1)}`).join("<br>");
     tip.style.opacity = 1;
     tip.style.left = `${Math.min(x(i) + 12, W - 170)}px`;
     tip.style.top = `${P.t + 6}px`;
@@ -668,7 +668,7 @@ function renderGames() {
     const p = favFp ? g.p_fp : 1 - g.p_fp;
     const lo = favFp ? g.ci[0] : 1 - g.ci[1], hi = favFp ? g.ci[1] : 1 - g.ci[0];
     const ok = fav === g.winner;
-    return `<tr class="grow" data-i="${i}" style="cursor:pointer"><td>${esc(g.date)}</td><td>${esc(g.event)}</td>
+    return `<tr class="grow" data-i="${i}" style="cursor:pointer" tabindex="0" aria-expanded="false" aria-controls="gd${i}"><td>${esc(g.date)}</td><td>${esc(g.event)}</td>
       <td>${esc(g.fp)} <span class="muted">(${g.fp_blue ? "blue" : "red"})</span> vs ${esc(g.sp)}</td>
       <td>${esc(fav)} <b>${pct(p)}</b> <span class="muted">${pct(lo)}-${pct(hi)}</span></td>
       <td>${ok ? "✅" : "❌"} ${esc(g.winner)}</td><td class="muted">${esc(g.why || "")}</td><td class="num">${g.length}m</td></tr>
@@ -690,15 +690,18 @@ function renderGames() {
       const d = $(`#gd${tr.dataset.i}`);
       const open = d.style.display === "none";
       d.style.display = open ? "" : "none";
+      tr.setAttribute("aria-expanded", String(open));
       if (open) drawStory($(`#story${tr.dataset.i}`), CURRENT[Number(tr.dataset.i)]);
     };
+    tr.onkeydown = (e) => { if (e.target === tr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); tr.onclick(); } };
   });
   document.querySelectorAll("#gTable [data-open]").forEach((b) => { b.onclick = (e) => { e.stopPropagation(); openInBoard(b.dataset.open); }; });
 }
 
 async function openInBoard(id) {
-  const g = await (await fetch(`/api/game?id=${encodeURIComponent(id)}`)).json();
-  if (g.error) return alert(g.error);
+  let g;
+  try { g = await (await fetch(`/api/game?id=${encodeURIComponent(id)}`)).json(); } catch (e) { return alert("Couldn't load that game from the server."); }
+  if (g.error || !Array.isArray(g.actions)) return alert(g.error || "That game has no stored draft.");
   const row = GAMES.find((x) => x.id === id);
   const pre = row ? (row.p_fp >= 0.5 ? `${row.fp} ${pct(row.p_fp)}` : `${row.sp} ${pct(1 - row.p_fp)}`) : null;
   const S = { blue: [], red: [], blueBans: [], redBans: [], fearless: g.fearless || [], history: [], game: g.game || 1,
@@ -757,11 +760,14 @@ function archiveShell() {
     <div style="overflow-x:auto"><table class="t" id="aTable"></table></div></section>`;
 }
 
-let aTimer = null;
+let aTimer = null, aSeq = 0;
 async function searchArchive() {
-  const q = $("#aq").value.trim();
+  const q = $("#aq").value.trim(), my = ++aSeq;
   if (q.length < 2) { $("#aTable").innerHTML = ""; $("#aCount").textContent = ""; return; }
-  const rows = await (await fetch(`/api/games?q=${encodeURIComponent(q)}`)).json();
+  let rows;
+  try { rows = await (await fetch(`/api/games?q=${encodeURIComponent(q)}`)).json(); } catch (e) { rows = null; }
+  if (my !== aSeq) return;   // (a newer search was typed while this one loaded: don't let the old answer win)
+  if (!Array.isArray(rows)) { $("#aTable").innerHTML = ""; $("#aCount").textContent = rows?.error || "Couldn't search the games."; return; }
   $("#aCount").textContent = `${rows.length}${rows.length === 60 ? "+" : ""} games`;
   $("#aTable").innerHTML = `<thead><tr><th>Date</th><th>Event</th><th>First pick vs</th><th>Game</th><th>Winner</th><th></th></tr></thead><tbody>${
     rows.map((r) => `<tr><td>${esc(r.date_utc.slice(0, 10))}</td><td>${esc(r.tournament)}</td><td>${esc(r.fp_team)} vs ${esc(r.sp_team)}</td>
@@ -834,7 +840,8 @@ async function init() {
   $("#aq")?.addEventListener("input", () => { clearTimeout(aTimer); aTimer = setTimeout(searchArchive, 250); });
   const drawAll = () => { if (!$("#labPro").hidden) { drawMonths(lab); drawDraft(lab); drawGame(lab); } };
   drawAll();
-  window.addEventListener("resize", drawAll);
+  let resizeFrame = 0;   // (redraw the charts once per frame while the window is dragged, not on every resize event)
+  window.addEventListener("resize", () => { cancelAnimationFrame(resizeFrame); resizeFrame = requestAnimationFrame(drawAll); });
   // the game list is a big download (about 1.5 MB): it loads as its card comes near the screen, not with the page
   const gc = $("#gamesCard");
   if (gc && "IntersectionObserver" in window) {

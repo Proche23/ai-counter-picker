@@ -41,7 +41,10 @@
         data = (await r.json().catch(() => null)) || {};
       } catch (e) { data = { error: `Couldn't read the game (${e.message || e}).` }; }
       if (seq !== st.seq || !$("#modal")?.classList.contains("ag-modal")) return;
-      if (r?.ok && data.curve) { st.data = data; draw(data); return; }
+      if (r?.ok && Array.isArray(data.curve) && data.curve.length) {
+        try { st.data = data; draw(data); return; }
+        catch (e) { data = { error: `Couldn't draw the game (${e.message || e}).` }; }   // (not stuck on "Reading…")
+      }
       if (data.not_yet && tries++ < 12) {   // (League puts a game in the match history a little after it ends)
         const w = $(".ag-wait");
         if (w) w.innerHTML = `<i class="spin-inline" aria-hidden="true"></i>League hasn't saved the game in your match history yet. Trying again in 10 s…`;
@@ -77,7 +80,7 @@
     d.swings.forEach((sw, i) => {
       const a = x(sw.from), b = x(sw.to), col = sw.who === "us" ? us : them;
       s += `<rect class="ag-band" x="${a.toFixed(1)}" y="${P1.y}" width="${Math.max(2, b - a).toFixed(1)}" height="${P1.h}" style="fill:${col}"/>`;
-      s += `<g class="ag-badge" data-sw="${i}"><circle cx="${((a + b) / 2).toFixed(1)}" cy="${P1.y - 12}" r="9" style="stroke:${col}"/>
+      s += `<g class="ag-badge" data-sw="${i}"><title>${esc(`Swing ${i + 1}: ${sw.from}–${sw.to} min, ${sw.dp > 0 ? "▲" : "▼"} ${Math.abs(100 * sw.dp).toFixed(0)} pts (click: its details below)`)}</title><circle cx="${((a + b) / 2).toFixed(1)}" cy="${P1.y - 12}" r="9" style="stroke:${col}"/>
         <text x="${((a + b) / 2).toFixed(1)}" y="${P1.y - 8}">${i + 1}</text></g>`;
     });
     // grid and the 50% line
@@ -159,7 +162,7 @@
     s += `<line class="ag-cross" x1="0" x2="0" y1="${P1.y}" y2="${P2.y + P2.h}" visibility="hidden"/>
       <circle class="ag-cross-dot" r="4.5" visibility="hidden"/>
       <rect class="ag-hit" x="${L}" y="${P1.y - 4}" width="${W - L - R}" height="${P2.y + P2.h - P1.y + 8}"/>`;
-    const sum = `Your team's win chance from ${pct(c[0].p)} at the draft to ${d.won ? "a win" : "a loss"} at ${clock(d.dur)}; high ${pct(sty.peak.p)} at ${sty.peak.m} min, low ${pct(sty.low.p)} at ${sty.low.m} min. ${d.swings.length} swings, listed below.`;
+    const sum = `Your team's win chance from ${pct(c[0].p)} at the draft to ${d.won ? "a win" : "a loss"} at ${clock(d.dur)}; high ${pct(sty.peak.p)} at ${sty.peak.m} min, low ${pct(sty.low.p)} at ${sty.low.m} min. ${d.swings.length} swings, listed below. Left and right arrow keys step through the minutes.`;
     return `<div class="ag-chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(sum)}">${s}</svg><div class="ag-tip" hidden></div></div>
       <div class="ag-legend"><span><i class="sw" style="background:${us}"></i>Your team ahead</span><span><i class="sw" style="background:${them}"></i>Enemy ahead</span>
         <span><i class="ln"></i>Team gold lead</span>${c.some((pt) => pt.lane != null) ? `<span><i class="ln dash"></i>You vs ${esc(d.opp_champ || "your lane opponent")}</span>` : ""}
@@ -172,10 +175,16 @@
     if (!box) return;
     const svg = box.querySelector("svg"), tip = box.querySelector(".ag-tip"), cross = svg.querySelector(".ag-cross"), dot = svg.querySelector(".ag-cross-dot");
     const c = d.curve, M = Math.max(1, d.dur / 60);
+    let cur = -1;   // (the minute shown: a pointer move inside the same minute changes nothing)
     const show = (ev) => {
-      const r = svg.getBoundingClientRect(), sx = W / r.width;
-      const px = (ev.clientX - r.left) * sx;
-      const m = Math.max(0, Math.min(c.length - 1, Math.round((px - L) / (W - L - R) * M)));
+      const r = svg.getBoundingClientRect();
+      if (!r.width) return;
+      const px = (ev.clientX - r.left) * (W / r.width);
+      at(Math.max(0, Math.min(c.length - 1, Math.round((px - L) / (W - L - R) * M))));
+    };
+    const at = (m) => {
+      if (m === cur && !tip.hidden) return;
+      cur = m;
       const pt = c[m], cx = L + (W - L - R) * Math.min(pt.m, M) / M;
       cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("visibility", "visible");
       dot.setAttribute("cx", cx); dot.setAttribute("cy", P1.y + P1.h * (1 - pt.p)); dot.setAttribute("visibility", "visible");
@@ -189,11 +198,24 @@
       tip.style.left = `${Math.min(bw - tip.offsetWidth - 4, Math.max(4, left + 14))}px`;
       if (left + 14 + tip.offsetWidth > bw) tip.style.left = `${Math.max(4, left - tip.offsetWidth - 14)}px`;
     };
-    const hide = () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); };
+    const hide = () => { cur = -1; tip.hidden = true; cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); };
     const hit = svg.querySelector(".ag-hit");
     hit.addEventListener("pointermove", show);
     hit.addEventListener("pointerdown", show);
     hit.addEventListener("pointerleave", hide);
+    // the keyboard: Tab to the graph, then the arrows walk the crosshair minute by minute (Home/End: start/end)
+    svg.setAttribute("tabindex", "0");
+    svg.addEventListener("keydown", (ev) => {
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
+      let m = null;
+      if (step) m = cur < 0 ? 0 : cur + step;
+      else if (ev.key === "Home") m = 0;
+      else if (ev.key === "End") m = c.length - 1;
+      if (m == null || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      ev.preventDefault();
+      at(Math.max(0, Math.min(c.length - 1, m)));
+    });
+    svg.addEventListener("blur", hide);
     svg.querySelectorAll(".ag-badge").forEach((b) => b.addEventListener("click", () => {
       const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
       document.getElementById(`agSw${b.dataset.sw}`)?.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
@@ -269,6 +291,14 @@
   }
 
   function draw(d) {
+    // (a remake or a cut-off timeline may leave parts out: draw what there is)
+    for (const k of ["swings", "events", "lanes"]) if (!Array.isArray(d[k])) d[k] = [];
+    d.teams = { us: d.teams?.us || [], them: d.teams?.them || [] };
+    const c0 = d.curve[0], cN = d.curve[d.curve.length - 1];
+    d.story = { won: !!d.won, draft: c0.p, settled: null, ...(d.story || {}) };
+    if (!d.story.peak) d.story.peak = { m: cN.m, p: cN.p };
+    if (!d.story.low) d.story.low = { m: cN.m, p: cN.p };
+    if (!(d.dur > 0)) d.dur = 60 * (cN.m || 1);
     const body = modal(`<div class="ag">${head(d)}${chart(d)}${swings(d)}${lanes(d)}${you(d)}${table(d)}
       <p class="ag-foot muted">Win chance: the same minute-by-minute model as the board's live card (trained on pro games, with the solo queue correction for leads that get thrown), starting from the draft's own prediction; the models start at 5 min, so minutes 1–4 blend in from the draft. "What the model weighed": how much of a swing each part of the score carried. Towers and kills count mostly through the gold they pay, so they show up in the gold; a tower or objective the enemy took never counts as points for you. From your League client's match history; nothing leaves this PC.</p></div>`);
     if (body) hover(d);

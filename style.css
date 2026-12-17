@@ -240,7 +240,7 @@ input[type="text"]:hover, input[type="search"]:hover, input[type="password"]:hov
 input[type="text"]:focus, input[type="search"]:focus, input[type="password"]:focus, input[type="number"]:focus, input:not([type]):focus {
   border-color: var(--gold); box-shadow: 0 0 0 1px rgba(var(--accent-rgb), .2), 0 0 14px rgba(var(--accent-rgb), .16);
 }
-input::placeholder { color: #5f6266; }
+input::placeholder { color: var(--text-dim); opacity: 1; }   /* (4.5:1 or better on the text boxes; Firefox would dim it further) */
 /* switches: an engraved rail with a diamond knob that springs across; off = cold steel, on = a lit
    hextech crystal with teal energy filling the rail behind it */
 input[type="checkbox"] {
@@ -1148,7 +1148,8 @@ html:is([data-fxq="0"], [data-fxq="1"]) .sigil::before, html:is([data-fxq="0"], 
 html:is([data-fxq="0"], [data-fxq="1"]) .team.yours::after, html:is([data-fxq="0"], [data-fxq="1"]) button.gold::before { animation: none !important; }
 html[data-fxq="0"] *, html[data-fxq="0"] *::before, html[data-fxq="0"] *::after { animation-iteration-count: 1 !important; }
 html[data-fxq="0"] :is(.ban.current, .pick.swapping, .tk-row.current, .tk-phase.mine-turn, .clock.low i, .tk-clock.low i, .client-gem, .tk-status i, .pool.moving .pool-track, .spin, .spin-inline, .tk-dots i) { animation-iteration-count: infinite !important; }
-html[data-fxq="0"] :is(.pick.current, .pick.swapping, .ban.current, .tk-row.current)::after, html[data-fxq="0"] .ban.current::before { animation-iteration-count: infinite !important; }
+/* (the glows of your turn, the queue and a lost connection now breathe on a ::after: see "smooth glows") */
+html[data-fxq="0"] :is(.pick.current, .pick.swapping, .ban.current, .tk-row.current, .tk-phase.mine-turn, .client-gem, .tk-status i)::after, html[data-fxq="0"] .ban.current::before { animation-iteration-count: infinite !important; }
 /* the champion line was asked to move: keep it, it's slow and stops under the mouse */
 html.fx-calm .pool.moving .pool-track { animation-duration: var(--dur, 10s) !important; animation-iteration-count: infinite !important; }
 /* the champions behind the page take turns with a slow fade (a fade has no movement in it; a cut from one
@@ -1563,7 +1564,7 @@ svg.ri .f { fill: currentColor; stroke: none; }
 .sq-prog i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, var(--energy-dk), var(--energy)); box-shadow: 0 0 12px rgba(var(--energy-rgb), .45); transition: width .6s var(--ease); }
 .sq-prog i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 30%, rgba(var(--energy-hi-rgb), .45) 50%, transparent 70%) -100% 0 / 60% 100% no-repeat; animation: sqsheen 1.8s var(--ease) infinite; }
 @keyframes sqsheen { to { background-position: 250% 0; } }
-html.fx-calm :is(.spin, .sq-prog i::after) { animation: none; }
+html.fx-calm .spin, html.fx-calm .sq-prog i::after { animation: none; }   /* (a ::after can't go inside :is(), so it's listed on its own) */
 
 .sq-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 18px; margin-bottom: 14px; }
 .sq-roles button { gap: 8px; min-height: 44px; padding: 0 16px; }

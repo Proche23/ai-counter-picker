@@ -27,7 +27,8 @@ const spellImg = (n) => (META?.spells?.[n] ? `https://ddragon.leagueoflegends.co
 const img = (src, alt = "", cls = "") => (src ? `<img class="${cls}" src="${src}" alt="${esc(alt)}" loading="lazy" decoding="async">` : `<span class="${cls} noimg"></span>`);
 
 async function getJSON(url, opts) {
-  const res = await fetch(url, opts);
+  let res;
+  try { res = await fetch(url, opts); } catch (e) { return { error: "Can't reach the server." }; }   // (offline / server stopped: an error, not an unhandled rejection)
   let r;
   try { r = await res.json(); } catch (e) { r = { error: `Server error ${res.status}` }; }
   if (!res.ok && !r.error) r.error = `Server error ${res.status}`;
@@ -111,7 +112,7 @@ function renderDb() {
         <span class="muted">${eta(d.eta_s)}</span><button id="sqStop">Stop</button></div>
       <div class="sq-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(p * 100)}"><i style="width:${(p * 100).toFixed(1)}%"></i></div>
       <p class="muted">${esc(d.tier_label)} on ${esc((META.platforms || {})[d.platform] || d.platform)}, ${d.tier === "ranks" ? "this season" : `games from the last ${d.days} days`} · ${num(d.requests)} requests so far. You can keep using the site.</p>
-      ${d.ranks ? `<div class="sq-ranks">${Object.entries(d.ranks).map(([r, x]) => `<span class="sq-rk rk-${r}"><i></i>${esc(x.label || RANK_LABEL[r])} <b>${num(x.added || 0)}</b><small>${num(x.timelines || 0)} timelines</small></span>`).join("")}</div>` : ""}</div>`;
+      ${d.ranks ? `<div class="sq-ranks">${Object.entries(d.ranks).map(([r, x]) => `<span class="sq-rk rk-${esc(r)}"><i></i>${esc(x.label || RANK_LABEL[r])} <b>${num(x.added || 0)}</b><small>${num(x.timelines || 0)} timelines</small></span>`).join("")}</div>` : ""}</div>`;
   } else {
     const last = d.phase && d.phase !== "starting" ? `<p class="sq-last">${(PHASE[d.phase] || (() => ""))(d)}</p>` : "";
     let ctrl;
@@ -178,12 +179,16 @@ function wireDb() {
   });
   const key = $("#sqKey");
   if (key) {
+    let saving = false;   // (pasting a full key saves by itself: Enter right after must not send it twice)
     const save = async () => {
+      if (saving) return;
       const v = key.value.trim(), m = $("#sqKeyMsg");
       if (!v) { m.textContent = "Paste the key first."; return; }
+      saving = true;
       m.textContent = "Asking Riot whether it accepts the key…";
       $("#sqKeySave").disabled = true;
       const r = await post("/api/players/riot-key", { key: v, platform: FORM.platform || META.platform || "na1" });
+      saving = false;
       if (r.error) { m.innerHTML = `<span class="err">${esc(r.error)}</span>`; $("#sqKeySave").disabled = false; return; }
       META.riot = r.riot_status;
       FORM.open = true;
@@ -200,7 +205,11 @@ async function poll(once) {
   const before = META.summary.games;
   const query = qs();
   const m = await getJSON(`/api/soloq/meta?${query}`);
-  if (query !== qs() || rankLoading) return;
+  if (query !== qs() || rankLoading) {   // (the patch or rank changed meanwhile: drop this answer, but keep following the download)
+    clearTimeout(POLL);
+    POLL = setTimeout(poll, 2000);
+    return;
+  }
   if (!m.error) {
     const was = META.download?.running;
     META = m;
@@ -209,6 +218,7 @@ async function poll(once) {
     if (m.summary.games !== before || (was && !m.download.running)) { fillPatches(); renderTabs(); loadRole(); }
   }
   const busy = META.download?.running || META.download?.phase === "learning";
+  clearTimeout(POLL);   // (another poll may have scheduled itself while this one waited: keep one loop)
   if (busy) POLL = setTimeout(poll, 2000);
 }
 
@@ -437,11 +447,13 @@ async function openChamp(champ, role) {
 }
 
 // ------------------------------------------------------------------ start
+// the link's #Champion/ROLE ("" for a malformed one such as "#%E0", which decodeURIComponent would throw on)
+const hashText = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch (e) { return ""; } };
 async function init() {
   META = await getJSON(`/api/soloq/meta?rank=${RANK}`);
   if (META.error) { $("#dbCard").innerHTML = `<p class="err">${esc(META.error)}</p>`; return; }
   FORM.platform = META.platform;
-  const h = decodeURIComponent(location.hash.slice(1));
+  const h = hashText();
   const [hc, hr] = h.split("/");
   if (ROLES.includes(hr)) ROLE = hr;
   if (hc && hr) SEL = { champ: hc, role: ROLE };
@@ -485,14 +497,19 @@ async function init() {
       selectRank(available[(available.indexOf(RANK) + 1) % available.length]);
     }, 12000);
   });
-  document.querySelectorAll("#table th[data-k]").forEach((th) => th.addEventListener("click", () => {
-    const k = th.dataset.k;
-    SORT = SORT.k === k ? { k, dir: -SORT.dir } : { k, dir: k === "champ" ? 1 : -1 };
-    renderRows();
-  }));
+  document.querySelectorAll("#table th[data-k]").forEach((th) => {
+    const sortBy = () => {
+      const k = th.dataset.k;
+      SORT = SORT.k === k ? { k, dir: -SORT.dir } : { k, dir: k === "champ" ? 1 : -1 };
+      renderRows();
+    };
+    th.tabIndex = 0;   // (sortable from the keyboard too)
+    th.addEventListener("click", sortBy);
+    th.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); sortBy(); } });
+  });
   $("#rows").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-c]"); if (tr) openChamp(tr.dataset.c, ROLE); });
   window.addEventListener("hashchange", () => {   // a link to another champion (#Name/ROLE) while the page is open
-    const [c, r] = decodeURIComponent(location.hash.slice(1)).split("/");
+    const [c, r] = hashText().split("/");
     if (!c || !ROLES.includes(r) || (SEL && SEL.champ === c && SEL.role === r)) return;
     SEL = { champ: c, role: r };
     if (r !== ROLE) { ROLE = r; renderTabs(); loadRole(); } else openChamp(c, r);

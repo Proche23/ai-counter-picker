@@ -7,7 +7,7 @@ function casualQueue(st) {
   if (/urf/i.test(name) || [900,1900].includes(id)) return "URF";
   if (/aram/i.test(name) || [450,720].includes(id)) return "ARAM";
   const teams = st.game?.champs || st.champ_select?.picks || {};
-  return Object.values(teams).some(team => team.length > 5) ? "Other" : "";
+  return Object.values(teams).some(team => team?.length > 5) ? "Other" : "";
 }
 const arenaPairs = [
   ["Sion",21.57,"3.8k",["Brand","Swain"],"Use your knock-up to keep opponents inside your partner’s area damage."],

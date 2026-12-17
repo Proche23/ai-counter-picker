@@ -51,6 +51,8 @@
     const Q = { dens: 1, fps: 130, res: 1, extras: true, idle: false };
     let dprWant = 1;
     let preset = PRESETS.hextech, cols = {}, rgbs = [], sprites = [], parts = [], bursts = [], casts = [], rings = [], shooting = null;
+    let fills = [];   // (each colour's fill and stroke strings, made once per theme: none are built per particle per frame)
+    const near = [];   // (Targon's stars near the pointer: x, y, distance, reused every frame)
     const st = { field: false, full: false };
     const ptr = { x: 0, y: 0, vx: 0, vy: 0, on: false };   // the mouse: where, how fast
     const rnd = (a, b) => a + Math.random() * (b - a);
@@ -68,7 +70,14 @@
     function colours() {
       rgbs = preset.cols.map((k) => cols[k] || "240,230,210");
       sprites = rgbs.map((rgb) => sprite(rgb, preset.kind === "ember" || preset.kind === "star"));
+      fills = rgbs.map((rgb) => ({ solid: `rgb(${rgb})`, a9: `rgba(${rgb},.9)`, a85: `rgba(${rgb},.85)`, a8: `rgba(${rgb},.8)`, a5: `rgba(${rgb},.5)` }));
     }
+    function sweep(list, alive) {   // (drops the finished ones in place: no new array on every frame)
+      let j = 0;
+      for (let i = 0; i < list.length; i++) if (alive(list[i])) list[j++] = list[i];
+      list.length = j;
+    }
+    const liveFx = (p) => p.life < p.max;
     function spawn(p, anywhere) {
       const P = preset;
       p.s = rnd(P.size[0], P.size[1]);
@@ -116,7 +125,7 @@
         ctx.drawImage(sprites[p.c], x - r, y - r, r * 2, r * 2);
         if (kind === "star" && alpha > 0.82 && p.s > 1.3) {   // a bright star glints
           ctx.globalAlpha = (alpha - 0.82) * 3;
-          ctx.fillStyle = `rgb(${rgbs[p.c]})`;
+          ctx.fillStyle = fills[p.c].solid;
           ctx.fillRect(x - p.s * 5, y - 0.4, p.s * 10, 0.8);
           ctx.fillRect(x - 0.4, y - p.s * 5, 0.8, p.s * 10);
         }
@@ -127,18 +136,18 @@
       ctx.translate(x, y);
       ctx.rotate(p.rot);
       if (kind === "bubble") {
-        ctx.strokeStyle = `rgba(${rgbs[p.c]},.9)`;
+        ctx.strokeStyle = fills[p.c].a9;
         ctx.lineWidth = 1;
         ctx.beginPath(); ctx.arc(0, 0, p.s, 0, 6.283); ctx.stroke();
-        ctx.fillStyle = `rgba(${rgbs[p.c]},.5)`;
+        ctx.fillStyle = fills[p.c].a5;
         ctx.beginPath(); ctx.arc(-p.s * 0.35, -p.s * 0.35, p.s * 0.22, 0, 6.283); ctx.fill();
       } else if (kind === "petal") {
-        ctx.fillStyle = `rgba(${rgbs[p.c]},.85)`;
+        ctx.fillStyle = fills[p.c].a85;
         ctx.scale(1, 0.55 + 0.35 * Math.sin(p.ph + clock * 2));   // (it turns as it falls)
         ctx.beginPath(); ctx.ellipse(0, 0, p.s, p.s * 0.62, 0, 0, 6.283); ctx.fill();
       } else if (kind === "leaf") {
         ctx.scale(1, 0.7 + 0.3 * Math.sin(p.ph + clock * 1.6));
-        ctx.fillStyle = `rgba(${rgbs[p.c]},.8)`;
+        ctx.fillStyle = fills[p.c].a8;
         ctx.beginPath();
         ctx.moveTo(0, -p.s);
         ctx.quadraticCurveTo(p.s * 0.9, 0, 0, p.s);
@@ -481,9 +490,9 @@
         p.y += p.vy * dt;
         p.rot += p.vr * dt * 3;
       }
-      casts = casts.filter((p) => p.life < p.max);
+      if (casts.length) sweep(casts, liveFx);
       for (const r of rings) r.life += dt;
-      rings = rings.filter((r) => r.life < r.max);
+      if (rings.length) sweep(rings, liveFx);
       if (P.kind === "star") {   // now and then a shooting star crosses the top of the sky
         if (!shooting && Q.extras && Math.random() < dt / 7) shooting = { x: rnd(W * 0.1, W * 0.7), y: rnd(10, H * 0.3), vx: rnd(380, 560), vy: rnd(90, 160), life: 0 };
         if (shooting) { shooting.life += dt; shooting.x += shooting.vx * dt; shooting.y += shooting.vy * dt; if (shooting.life > 0.9) shooting = null; }
@@ -533,16 +542,17 @@
       ctx.globalCompositeOperation = "source-over";
     }
     function constellations() {   // Targon: the stars near the pointer join up, brightest close to it
-      const near = [], R = 260, LINK = 160;
+      const R = 260, LINK = 160;
+      near.length = 0;
       for (const p of parts) {
         const x = p.x + p.ox, y = p.y + p.oy, d = Math.hypot(x - ptr.x, y - ptr.y);
-        if (d < R) near.push([x, y, d]);
+        if (d < R) near.push(x, y, d);
       }
       ctx.strokeStyle = `rgb(${rgbs[1] || rgbs[0]})`;
       ctx.lineWidth = 0.9;
-      for (let i = 0; i < near.length; i++) {
-        for (let j = i + 1; j < near.length; j++) {
-          const [x1, y1, d1] = near[i], [x2, y2, d2] = near[j], d = Math.hypot(x1 - x2, y1 - y2);
+      for (let i = 0; i < near.length; i += 3) {
+        for (let j = i + 3; j < near.length; j += 3) {
+          const x1 = near[i], y1 = near[i + 1], d1 = near[i + 2], x2 = near[j], y2 = near[j + 1], d2 = near[j + 2], d = Math.hypot(x1 - x2, y1 - y2);
           if (d > LINK) continue;
           ctx.globalAlpha = Math.min(1, (1 - d / LINK) * (1 - Math.max(d1, d2) / R) * 1.4);
           ctx.beginPath();
@@ -575,7 +585,7 @@
         if (!bursts.length) { ctx.clearRect(0, 0, W, H); return; }
       }
       for (const b of bursts) { b.life += dt; b.vy += 120 * dt; b.vx *= 1 - dt * 1.4; b.x += b.vx * dt; b.y += b.vy * dt; }
-      bursts = bursts.filter((b) => b.life < b.max);
+      if (bursts.length) sweep(bursts, liveFx);
       if (!field) { const keep = parts; parts = []; draw(); parts = keep; } else draw();
       stats.cost += now() - t0;
       if (field || bursts.length) raf = nextFrame(frame);
@@ -586,12 +596,16 @@
       raf = 0;
       if (!st.field && !bursts.length) { ctx.clearRect(0, 0, W, H); return; }   // (hidden, in game or off: nothing runs)
       if (!st.field) return go();
-      if (!st.full) { draw(); return; }   // Calm: the same field, holding still
+      if (!st.full) {   // Calm: the same field, holding still (a burst or cast still in the air when Calm came on is dropped, not frozen there)
+        bursts.length = 0; casts.length = 0; rings.length = 0; sig = null; shooting = null;
+        draw();
+        return;
+      }
       go();
     }
     function burst(x, y, o = {}) {   // light thrown from (x, y): o.dir -1 left / 1 right / 0 all round, o.rgb, o.n
       if (!st.field || !st.full) return;
-      const sp = sprite(o.rgb || rgbs[0] || "240,230,210", true);
+      const sp = hardOf(o.rgb || rgbs[0] || "240,230,210");   // (cached per colour: a burst no longer makes a new canvas)
       for (let i = 0; i < (o.n || 46); i++) {
         const ang = o.dir ? (o.dir > 0 ? 0 : Math.PI) + rnd(-0.9, 0.9) : rnd(0, 6.283);
         const v = rnd(140, 420);

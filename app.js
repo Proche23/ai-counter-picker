@@ -223,6 +223,7 @@ function roleMap(side) {
 async function init() {
   try {
     const r = await fetch("/api/meta");
+    if (!r.ok) throw new Error(`meta ${r.status}`);   // (an error page has no champions to draw)
     META = await r.json();
   } catch (e) {
     $("#dataBadge").textContent = "Can't reach the server. Start it with: py serve.py";
@@ -468,6 +469,7 @@ function openSharedDraft() {
 
 function bindEvents() {
   const input = $("#champInput");
+  for (const [a, v] of [["role", "combobox"], ["aria-controls", "suggest"], ["aria-autocomplete", "list"], ["aria-expanded", "false"]]) input.setAttribute(a, v);
   input.addEventListener("input", () => { updateSuggest(); renderGrid(); });
   input.addEventListener("keydown", (e) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -502,19 +504,21 @@ function bindEvents() {
       undo();
     }
   });
-  input.addEventListener("blur", () => setTimeout(() => $("#suggest").classList.remove("open"), 150));
+  input.addEventListener("blur", () => setTimeout(() => { $("#suggest").classList.remove("open"); input.setAttribute("aria-expanded", "false"); }, 150));
   // the search box stays at the top of the board while you scroll; give it a backing only while it's pinned there
   const bar = $(".search"), head = $("header.top");
   const pinned = () => bar.classList.toggle("stuck", window.scrollY > 0 && bar.getBoundingClientRect().top <= Math.max(0, head.getBoundingClientRect().bottom) + 2);   // (a narrow window's header scrolls away: then the top of the screen)
   if (typeof ResizeObserver !== "undefined") {   // the header can wrap onto two rows in a narrow window
     new ResizeObserver(() => document.documentElement.style.setProperty("--head-h", `${Math.round(head.getBoundingClientRect().height)}px`)).observe(head);
   }
-  window.addEventListener("scroll", pinned, { passive: true });
+  let pinRaf = 0;   // (measured at most once a frame, not on every scroll event)
+  window.addEventListener("scroll", () => { if (!pinRaf) pinRaf = requestAnimationFrame(() => { pinRaf = 0; pinned(); }); }, { passive: true });
   window.addEventListener("load", () => requestAnimationFrame(pinned));   // the page can open already scrolled down
   document.addEventListener("keydown", (e) => {
     // start typing anywhere and it goes into the champion box (on the board, not on My Stats)
     if (S.mode !== "stats" && document.activeElement !== input && e.key.length === 1 && /[a-z0-9']/i.test(e.key)
-        && !e.ctrlKey && !e.metaKey && !e.altKey && !["SELECT", "INPUT"].includes(document.activeElement?.tagName)) {
+        && !e.ctrlKey && !e.metaKey && !e.altKey && !["SELECT", "INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)
+        && !document.activeElement?.isContentEditable && !$("#modal").classList.contains("open")) {
       input.focus();
     }
   });
@@ -848,7 +852,7 @@ async function refresh(afterLock = false) {
     });
     if (soloMode()) Object.assign(body, { mode: "ladder", rank: S.rank, asOf: null });   // the Ranked Ladder: LoLalytics at your rank
     const r = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const data = await r.json();
+    const data = await r.json().catch(() => ({}));   // (an error page that isn't JSON still takes back the pick below)
     if (body.solo && body.role !== S.myRole) { pending = true; return; }
     if (!r.ok && soloMode() && /solo queue games (yet|on this website)/.test(data.error || "")) {   // no games for this rank: say how to get them
       SOLO.error = data.error;
@@ -913,8 +917,8 @@ function matches(q) {
   const filled = new Set((RES?.draft?.[fillSide]?.picks || []).map((p) => p.role));
   const fits = (c) => !fillSide || (!S.loaded && nxt?.action !== "pick") || c.roles.some((r) => !filled.has(r));
   const score = (c) => [rank.has(c.name) ? rank.get(c.name) : 99, mine.has(c.name) ? 0 : 1, fits(c) ? 0 : 1, -c.presence];
-  const cmp = (a, b) => { const x = score(a), y = score(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
-  const pool = [...CHAMPS].sort(cmp);
+  const sc = new Map(CHAMPS.map((c) => [c, score(c)]));   // (once per champion, not per comparison)
+  const pool = [...CHAMPS].sort((a, b) => { const x = sc.get(a), y = sc.get(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; });
   pool.filter((c) => key(c.name).startsWith(k)).forEach((c) => add(c.name));
   Object.entries(ALIAS).filter(([a]) => key(a).startsWith(k)).forEach(([, n]) => add(n));
   pool.filter((c) => key(c.name).includes(k)).forEach((c) => add(c.name));
@@ -956,6 +960,8 @@ function renderSuggest() {
     ul.innerHTML = `<li class="active multi">${MULTI.map((n) => img(champImg(n), n)).join("")}
       <span>${MULTI.map(esc).join(", ")}</span><span class="enter">↵ Enter locks all ${MULTI.length}${ban}</span></li>`;
     ul.classList.add("open");
+    $("#champInput").setAttribute("aria-expanded", "true");
+    $("#champInput").removeAttribute("aria-activedescendant");
     ul.querySelector("li").onmousedown = (e) => {
       e.preventDefault();
       const names = MULTI;
@@ -965,11 +971,14 @@ function renderSuggest() {
     };
     return;
   }
-  if (!sugg.length) { ul.classList.remove("open"); ul.innerHTML = ""; return; }
-  ul.innerHTML = sugg.map((c, i) => `<li class="${i === suggIdx ? "active" : ""}" data-name="${esc(c.name)}">
+  const inp = $("#champInput");
+  if (!sugg.length) { ul.classList.remove("open"); ul.innerHTML = ""; inp.setAttribute("aria-expanded", "false"); inp.removeAttribute("aria-activedescendant"); return; }
+  ul.innerHTML = sugg.map((c, i) => `<li id="acp-sugg-${i}" role="option" aria-selected="${i === suggIdx}" class="${i === suggIdx ? "active" : ""}" data-name="${esc(c.name)}">
       ${img(champImg(c.name), c.name)}<span>${esc(c.name)}</span>
       <span class="meta">${c.roles.map((r) => ROLE_NAME[r]).join(" / ") || "no pro games"} · ${pct(c.presence)}</span>${i === suggIdx ? '<span class="enter">↵ Enter</span>' : ""}</li>`).join("");
   ul.classList.add("open");
+  inp.setAttribute("aria-expanded", "true");
+  inp.setAttribute("aria-activedescendant", `acp-sugg-${suggIdx}`);
   ul.querySelectorAll("li").forEach((li) => { li.onmousedown = (e) => { e.preventDefault(); lock(li.dataset.name); }; });
 }
 
@@ -1561,8 +1570,9 @@ function renderGrid() {
     button.textContent = role === personalRole ? "Your role · " + ROLE_NAME[role] : ROLE_NAME[role] || "All";
     button.setAttribute("aria-pressed", String(roleFilter === role));
   });
+  const byAlias = q ? new Set(Object.entries(ALIAS).filter(([a]) => key(a).startsWith(q)).map(([, n]) => n)) : null;
   const list = CHAMPS.filter((c) => (roleFilter === "ALL" || c.roles.includes(roleFilter))
-    && (!q || key(c.name).includes(q) || Object.entries(ALIAS).some(([a, n]) => n === c.name && key(a).startsWith(q))));
+    && (!q || key(c.name).includes(q) || byAlias.has(c.name)));
   if (personalRole && roleFilter === personalRole && RES?.solo_turn === "me" && RES.next?.action === "pick") {
     const ranks = new Map((RES.recs || []).map((rec, i) => [rec.champ, i]));
     list.sort((a, b) => (ranks.get(a.name) ?? Infinity) - (ranks.get(b.name) ?? Infinity));
@@ -1582,8 +1592,10 @@ function renderGrid() {
 }
 
 /* ------------------------------------------------------ champion profile */
+let profileSeq = 0;   // (the newest profile asked for: an older, slower answer is dropped)
 async function openProfile(name, role = null) {
-  const modal = $("#modal"), body = $("#modalBody");
+  const modal = $("#modal"), body = $("#modalBody"), seq = ++profileSeq;
+  const stale = () => seq !== profileSeq || !modal.classList.contains("open") || modal.classList.contains("league-modal") || modal.classList.contains("ag-modal");
   body.innerHTML = `<p class="muted">Loading ${esc(name)}…</p>`;
   modal.classList.add("open");
   try {
@@ -1591,6 +1603,7 @@ async function openProfile(name, role = null) {
     if (role) q.set("role", role);
     const r = await fetch(`/api/champion?${q}`);
     const p = await r.json();
+    if (stale()) return;
     if (!r.ok || p.error) { body.innerHTML = `<p>${esc(p.error || `No pro games for this champion.`)}</p>`; return; }
     const lanes = (lst) => lst.map(([, o, rec]) => chip(o, rec)).join("") || '<span class="muted">not enough games</span>';
     const len = p.length || {};
@@ -1602,9 +1615,10 @@ async function openProfile(name, role = null) {
         <b>Partners</b><div>${lanes(p.best_synergy || [])}</div>
         <b>By length</b><div>under 28 min ${esc(len.short?.[0] || "-")} · 28-35 ${esc(len.mid?.[0] || "-")} · over 35 ${esc(len.long?.[0] || "-")}</div></div>
       <div style="margin-top:14px">${buildHTML(p.build)}</div>`;
-  } catch (e) { body.innerHTML = "<p>Couldn't load the profile.</p>"; }
+  } catch (e) { if (!stale()) body.innerHTML = "<p>Couldn't load the profile.</p>"; }
 }
 function closeProfile() {
+  profileSeq++;   // (a profile still loading doesn't draw into the next window)
   window.ACPAfterGame?.close();   // (the after-game graph: stop waiting for League to save the game)
   $("#modal").classList.remove("open", "league-modal", "ag-modal");
   LG.open = false;

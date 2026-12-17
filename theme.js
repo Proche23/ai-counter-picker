@@ -785,9 +785,13 @@
             if (worker !== w) return;
             w.terminate();
             send = null;
+            const replay = !!sent;
             queue.unshift(...(sent || []));
             sent = null;
             onPage();
+            // (after its first 4 s nothing was kept: a worker that failed later starts the page's field afresh,
+            // so it's told the theme, whether it runs and the governor's level again, not left blank)
+            if (!replay) { theme(current); gov.send(); }
           });
           setTimeout(() => { sent = null; }, 4000);
         }
