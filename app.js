@@ -841,7 +841,8 @@ async function refresh(afterLock = false) {
       fpSide: S.fpSide || null, asOf: S.asOf || null,
     };
     if (S.mode === "series") Object.assign(body, seriesPayload(), { asOf: null });   // a best-of series (series.js)
-    if (S.loaded) Object.assign(body, { skipBans: true, blueBans: [], redBans: [] });
+    if (S.loaded) Object.assign(body, { skipBans: true, blueBans: [], redBans: [] },   // (your game: the solo queue meter, as in champ select)
+      S.solo ? { solo: true, us: S.us || "B", role: S.myRole || "MID" } : {});
     else if (S.solo) Object.assign(body, {
       solo: true, us: S.us || "B", role: S.myRole || "MID", slot: S.slot ? Number(S.slot) : null,
       pool: S.poolOn && myChamps().length ? myChamps() : null, banStage: !!S.banStage, skipBans: true,
@@ -853,7 +854,7 @@ async function refresh(afterLock = false) {
     if (soloMode()) Object.assign(body, { mode: "ladder", rank: S.rank, asOf: null });   // the Ranked Ladder: LoLalytics at your rank
     const r = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const data = await r.json().catch(() => ({}));   // (an error page that isn't JSON still takes back the pick below)
-    if (body.solo && body.role !== S.myRole) { pending = true; return; }
+    if (body.solo && body.role !== (S.myRole || "MID")) { pending = true; return; }
     if (!r.ok && soloMode() && /solo queue games (yet|on this website)/.test(data.error || "")) {   // no games for this rank: say how to get them
       SOLO.error = data.error;
       renderSoloEmpty();
@@ -1757,7 +1758,8 @@ function verdictHTML() {
     <div><div class="big" style="color:var(--red)">${pct1(1 - pb)}</div><div class="muted">Red win chance</div></div></div>
     ${ci}${team}
     <h3>Blue's edges</h3>${drivers("B")}<h3>Red's edges</h3>${drivers("R")}
-    ${ladder ? `<p class="muted">From every ${esc(v.rank || rankName())} ranked game on LoLalytics: each champion's win rate in its lane, plus the exact win rate of every matchup between the two teams, added up. Not fitted on games, so it's a guide; who plays it decides more in solo queue.</p>` : ""}
+    ${ladder ? `<p class="muted">From every ${esc(v.rank || rankName())} ranked game on LoLalytics: each champion's win rate in its lane, plus the exact win rate of every matchup between the two teams, added up, with red side's small edge. Not fitted on games, so it's a guide, held to 42-58%: tested on 5,623 ranked games of 2026, no draft moved the odds more than a few points. Who plays it decides more in solo queue.</p>` : ""}
+    ${v.model === "solo" ? `<p class="muted">Solo queue: red side's small edge${v.solo_meter?.games ? ` plus each champion's win rate in ${v.solo_meter.games.toLocaleString()} ranked games, held to 45-55%` : " (no ranked games here, so the champions don't move it)"}. Tested on 3,522 ranked games of 2026 it hadn't seen, no draft model (counters, lanes, synergy, team make-up, or the pro model) called them better than red side's edge alone, so the draft moves a ranked game's odds a few points at most. Who plays it decides the rest.</p>` : ""}
     ${acc ? `<p class="muted">The win model predicted ${(v.info?.games || 0).toLocaleString()} pro games before their results and called ${pct1(acc)} correctly. Draft is one part of a pro game; execution decides the rest. <a href="lab.html">See the lab report</a>.</p>` : ""}
     ${v.calibration ? `<p class="muted">At this confidence (${esc(v.calibration.bucket)}) the favored side won ${v.calibration.won}/${v.calibration.games} backtested games.</p>` : ""}`;
 }
