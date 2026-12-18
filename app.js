@@ -1511,9 +1511,10 @@ function renderRecs() {
       const sq = r.evidence.solo ? `<span class="sq" title="Few pro games as ${ROLE_NAME[r.role]} (${r.evidence.games || 0}), so solo queue games help rate it: ${pct(r.evidence.solo.wr)} win rate in ${r.evidence.solo.games.toLocaleString()} high-elo solo queue games. Pro records are untouched.">SOLO Q</span>` : "";
       const pbw = r.evidence.playbook?.why || [];
       const off = pbw.length ? `<span class="sq off" title="${esc(`Not a pick teams make here: ${pbw.join("; ")} (${signed(r.components.playbook)} rating)`)}">OFF-PLAN</span>` : "";
+      const sit = (r.evidence.situational || []).map((n) => `<span class="sq ${n.kind === "edge" ? "sit" : "off"}" title="${esc(n.text)}">${n.kind === "edge" ? "SITUATIONAL" : "WATCH OUT"}</span>`).join("");
       const t2 = r.evidence.minor ? `<span class="sq t2" title="Few pro games as ${ROLE_NAME[r.role]} (${r.evidence.games || 0}), so tier-2 league games count a little: ${pct(r.evidence.minor.wr)} win rate in ${r.evidence.minor.games.toLocaleString()} games (${r.evidence.minor.leagues.map(([l, n]) => `${esc(l)} ${n}`).join(", ")}). They weigh much less than pro games, and pro records are untouched.">TIER 2</span>` : "";
       return `<div class="rec ${i === 0 ? "top" : ""} ${hov ? "hovered" : ""}" data-name="${esc(r.champ)}" data-role="${r.role}">${ban}
-        ${img(champImg(r.champ), r.champ)}<div><div class="rname">${esc(r.champ)} ${pro}${sq}${t2}${off}${hov}${seriesTag(r)}</div>
+        ${img(champImg(r.champ), r.champ)}<div><div class="rname">${esc(r.champ)} ${pro}${sq}${t2}${off}${sit}${hov}${seriesTag(r)}</div>
         <div class="rrole">${ROLE_NAME[r.role]}${ladderNote(r.evidence)}${synTag(r)}</div>
         <div class="rscore"${r.series_total != null && S.mode === "series" ? ` title="${esc(`${r.rating.toFixed(1)} for this game, ${signed(r.series.later)} for the later games`)}"` : ""}>${(r.series_total != null && S.mode === "series" ? 50 + r.series_total : r.rating).toFixed(1)} <span class="rdelta ${d >= 0 ? "pos" : "neg"}">${signed(d)}% win</span></div></div></div>`;
     }).join(""));
@@ -1670,6 +1671,7 @@ function reasonsHTML(rec) {
   if (rec.fit_notes.length) out.push(["Comp", esc(rec.fit_notes.join("; "))]);
   if (Math.abs(k.plan || 0) >= 0.3) out.push(["Plan vs plan", `${k.plan > 0 ? "moves your plan toward what has beaten theirs" : "moves your plan toward what has lost to theirs"} in pro games (${signed(k.plan)})`]);
   if ((k.counter || 0) >= 0.3 && ev.lane) out.push(["Counter-pick", `beats ${esc(ev.lane.opp)} in lane, which counts extra this late in the draft`]);
+  for (const n of ev.situational || []) out.push([n.kind === "edge" ? "Situational" : "Watch out", esc(n.text)]);
   if (ev.playbook?.why?.length) out.push(["Off-plan", `${esc(ev.playbook.why.join("; "))} (${signed(k.playbook)})`]);
   if (ev.blind_share != null) {
     if (ev.blind_share >= 0.6) out.push(["Draft", `safe blind pick (${pct(ev.blind_share)} of pro picks came before the enemy laner)`]);
