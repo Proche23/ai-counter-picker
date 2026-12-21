@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script src="web-shim.js?v=64ae102e51"></script>
+<script src="web-shim.js?v=9d076aa3a8"></script>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="League of Legends draft advisor built on pro games: what to pick and ban each turn, each team's win chance, builds, and your own stats next to the pros. Free, in your browser.">
@@ -17,8 +17,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=64ae102e51">
-<script src="theme.js?v=64ae102e51"></script>
+<link rel="stylesheet" href="style.css?v=9d076aa3a8">
+<script src="theme.js?v=9d076aa3a8"></script>
 </head>
 <body class="booting">
 <!-- the tabs: the draft board (pro games), My Stats (your own games next to the pros) and the Ranked Ladder
@@ -138,9 +138,14 @@
     <div class="recs-title" id="recsTitle"></div>
     <div class="moment" id="moment" hidden></div>
     <div class="recs" id="recs"></div>
+    <section class="more-picks" id="morePicks" hidden>
+      <h3 class="recs-title" id="morePicksTitle"></h3>
+      <div class="mp-list" id="morePicksList"></div>
+    </section>
     <section id="rolePicks" hidden>
       <h3 class="recs-title" id="rolePicksTitle"></h3>
       <div class="recs" id="rolePicksList"></div>
+      <div class="more-picks" id="roleMore" hidden><h3 class="recs-title" id="roleMoreTitle"></h3><div class="mp-list" id="roleMoreList"></div></div>
       <details id="pickCompare" class="pick-compare">
         <summary>Compare two picks</summary>
         <div class="pick-duel">
@@ -190,13 +195,13 @@
   <span id="modelBadge"></span>
   <span>Pro match data: <a href="https://lol.fandom.com" target="_blank" rel="noopener">Leaguepedia</a> (CC BY-SA 3.0) · Game data &amp; icons: Riot Data Dragon · Not endorsed by Riot Games.</span>
 <span class="legal">AI Counter Picker isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. Pro match data from Leaguepedia (CC BY-SA 3.0).</span></footer>
-<script src="fx.js?v=64ae102e51"></script>
-<script src="music.js?v=64ae102e51"></script>
-<script src="matchups.js?v=64ae102e51"></script>
-<script src="mystats.js?v=64ae102e51"></script>
-<script src="aftergame.js?v=64ae102e51"></script>
-<script src="casual-lobby.js?v=64ae102e51"></script>
-<script src="series.js?v=64ae102e51"></script>
-<script src="app.js?v=64ae102e51"></script>
+<script src="fx.js?v=9d076aa3a8"></script>
+<script src="music.js?v=9d076aa3a8"></script>
+<script src="matchups.js?v=9d076aa3a8"></script>
+<script src="mystats.js?v=9d076aa3a8"></script>
+<script src="aftergame.js?v=9d076aa3a8"></script>
+<script src="casual-lobby.js?v=9d076aa3a8"></script>
+<script src="series.js?v=9d076aa3a8"></script>
+<script src="app.js?v=9d076aa3a8"></script>
 </body>
 </html>

@@ -144,6 +144,7 @@ function freshState(keep) {
     clientKey: "",                   // which champ select (or game) this board was filled from
     roleSwap: null,
     mode: ["stats", "ladder", "series"].includes(keep?.mode) ? keep.mode : "pro",   // the tab at the top (Clear draft stays on it)
+    carry: !!keep?.carry,   // ("I'm the carry": the solo queue build goes all damage, acp/carry.py)
     rank: RANKS.includes(keep?.rank) ? keep.rank : "silver",
     proSolo: keep?.proSolo ?? false,   // (the "Solo queue" switch as it was on the pro tab)
   };
@@ -1385,7 +1386,7 @@ function previewOn(card) {
     if (slot) { slot.classList.add("preview"); slot.style.backgroundImage = `url('${champImg(name)}')`; PREVIEW.slot = slot; }
     return;
   }
-  const r = (RES.recs || []).find((x) => x.champ === name);
+  const r = [...(RES.recs || []), ...(RES.more_picks || [])].find((x) => x.champ === name);
   if (!r) return;
   const row = document.querySelector(`#${lower}Picks .pick.current`);
   if (row) {
@@ -1482,6 +1483,7 @@ function renderRecs() {
   const mo = S.loaded ? "" : momentHTML();
   $("#moment").hidden = !mo;
   if (mo) morph($("#moment"), mo);
+  renderMorePicks(showRole);
   if (!RES.next || S.loaded) { title.textContent = ""; morph(box, ""); return; }   // loading screen: no turn-by-turn advice
   const side = SIDE[RES.next.side];
   if (RES.next.action === "ban") {
@@ -1502,6 +1504,7 @@ function renderRecs() {
     const proTop = new Set((RES.likely_now || []).slice(0, 3).map((x) => x[0]));
     const canBan = S.solo && S.blueBans.length + S.redBans.length < 10 && !following();
     const hv = following() && RES.solo_turn === "me" ? CL.myHover : null;
+    const flat = flatWin();
     morph(box, (RES.recs || []).map((r, i) => {
       const d = winGain(r);
       const pro = !proTop.has(r.champ) ? "" : soloMode()
@@ -1517,7 +1520,7 @@ function renderRecs() {
       return `<div class="rec ${i === 0 ? "top" : ""} ${hov ? "hovered" : ""}" data-name="${esc(r.champ)}" data-role="${r.role}">${ban}
         ${img(champImg(r.champ), r.champ)}<div><div class="rname">${esc(r.champ)} ${pro}${sq}${t2}${off}${sit}${hov}${seriesTag(r)}</div>
         <div class="rrole">${ROLE_NAME[r.role]}${ladderNote(r.evidence)}${synTag(r)}</div>
-        <div class="rscore"${r.series_total != null && S.mode === "series" ? ` title="${esc(`${r.rating.toFixed(1)} for this game, ${signed(r.series.later)} for the later games`)}"` : ""}>${(r.series_total != null && S.mode === "series" ? 50 + r.series_total : r.rating).toFixed(1)} <span class="rdelta ${d >= 0 ? "pos" : "neg"}">${signed(d)}% win</span></div></div></div>`;
+        <div class="rscore"${r.series_total != null && S.mode === "series" ? ` title="${esc(`${r.rating.toFixed(1)} for this game, ${signed(r.series.later)} for the later games`)}"` : ""}>${(r.series_total != null && S.mode === "series" ? 50 + r.series_total : r.rating).toFixed(1)} ${flat ? "rating" : `<span class="rdelta ${d >= 0 ? "pos" : "neg"}">${signed(d)}% win</span>`}</div></div></div>`;
     }).join(""));
   }
   PREVIEW.still = { x: PTR.x, y: PTR.y };   // where the mouse is as these cards are drawn
@@ -1530,6 +1533,44 @@ function renderRecs() {
     el.onpointerleave = () => { if (PREVIEW.el === el) previewOff(); };
   });
   box.querySelectorAll(".ban-it").forEach((b) => { b.onclick = (e) => { e.stopPropagation(); markBanned(b.dataset.ban); }; });
+}
+
+// (2026-12-21) the longer list under the five cards: every row is a champion to click (it locks like a card) with what it
+// adds to the win chance, its record, and who it's good (▲) or bad (▼) into on the other team
+const flatWin = () => !(RES?.recs || []).concat(RES?.more_picks || []).some((r) => Math.abs(winGain(r)) >= 0.05);   // (the solo meter without solo queue games: no pick moves it)
+function moreRow(r) {
+  const g = Math.round(winGain(r) * 10) / 10, d = g || 0, wr = r.wr ?? null;   // (never "-0.0%")
+  const rec = wr != null ? `${pct1(wr)}, ${short(r.games || 0)} games` : r.record && r.games ? `${r.record} pro` : "few games";
+  const vs = [...(r.good || []).map((c) => `<span class="pos">▲ ${esc(c)}</span>`), ...(r.bad || []).map((c) => `<span class="neg">▼ ${esc(c)}</span>`)].slice(0, 3).join(" ");
+  const tip = `${r.champ} (${ROLE_NAME[r.role]}): rating ${r.rating.toFixed(1)}, ${flatWin() ? "" : `${signed(d)}% win, `}${rec}${r.good?.length ? `. Good against ${r.good.join(", ")}` : ""}${r.bad?.length ? `. Struggles against ${r.bad.join(", ")}` : ""}`;
+  return `<button type="button" class="mp" data-name="${esc(r.champ)}" data-role="${r.role}" title="${esc(tip)}">${img(champImg(r.champ), "")}
+    <span class="mp-n"><b>${esc(r.champ)}</b><small>${ROLE_NAME[r.role]} · ${esc(rec)}</small>${vs ? `<small>${vs}</small>` : ""}</span>
+    ${flatWin() ? `<span class="mp-v rate">${r.rating.toFixed(1)}<small>rating</small></span>` : `<span class="mp-v ${d >= 0 ? "pos" : "neg"}">${signed(d)}%</span>`}</button>`;
+}
+function renderMorePicks(showRole) {
+  const on = !!RES.next && !S.loaded && RES.next.action === "pick", list = on ? RES.more_picks || [] : [];
+  $("#morePicks").hidden = !list.length;
+  if (list.length) {
+    const mine = RES.solo_turn === "me" && S.poolOn && RES.pool && !RES.pool.fallback;
+    $("#morePicksTitle").textContent = `${list.length} more champions to consider${mine ? " (yours first)" : ""}`;
+    const box = $("#morePicksList");
+    morph(box, list.map(moreRow).join(""));
+    box.querySelectorAll(".mp").forEach((el) => {
+      el.onclick = () => lock(el.dataset.name, el.dataset.role || null, true);
+      el.onpointermove = (e) => {   // (the same preview as the cards, once the mouse has moved)
+        if (e.pointerType !== "mouse" || PREVIEW.el === el || (e.clientX === PREVIEW.still.x && e.clientY === PREVIEW.still.y)) return;
+        previewOn(el);
+      };
+      el.onpointerleave = () => { if (PREVIEW.el === el) previewOff(); };
+    });
+  }
+  const own = showRole ? RES.role_picks.more || [] : [];   // (someone else's turn: more for your own role, to plan with)
+  $("#roleMore").hidden = !own.length;
+  if (own.length) {
+    $("#roleMoreTitle").textContent = `${own.length} more ${ROLE_NAME[S.myRole]} champions to consider`;
+    morph($("#roleMoreList"), own.map(moreRow).join(""));
+    $("#roleMoreList").onclick = (e) => { const b = e.target.closest("[data-name]"); if (b) openProfile(b.dataset.name, S.myRole); };
+  }
 }
 
 function soloNote() {   // under the suggestions in solo queue: what the champion filter did
@@ -2687,6 +2728,18 @@ function myBuildPicks() {   // the champions you could be playing: your team's (
   const sides = S.us ? [S.us] : ["B", "R"];
   return sides.flatMap((side) => (side === "B" ? S.blue : S.red).map((p) => ({ ...p, side })));
 }
+const carryShown = () => S.solo || soloMode();   // (solo queue and the Ranked Ladder: in a pro draft the team decides who carries)
+const carryOn = () => !!S.carry && carryShown();
+function carryButton() {
+  return !carryShown() ? "" : `<button type="button" class="carry-btn${S.carry ? " on" : ""}" id="carryBtn" aria-pressed="${!!S.carry}"
+    title="${S.carry ? "Go back to the usual build for this game" : "Build all damage to win the game yourself: the items bought most by players who carried their team's damage"}">I'm the carry</button>`;
+}
+document.addEventListener("click", (e) => {
+  if (!e.target.closest?.("#carryBtn")) return;
+  S.carry = !S.carry;
+  saveState();
+  renderMyBuild();
+});
 function renderMyBuild() {
   const sec = $("#myBuild"), picks = myBuildPicks();
   sec.hidden = !RES || !picks.length;
@@ -2705,7 +2758,7 @@ function renderMyBuild() {
   const theirRoles = roleMap(other);
   const vs = Object.keys(theirRoles).find((c) => theirRoles[c] === role) || "";
   const enemies = (other === "B" ? S.blue : S.red).map((p) => p.champ);
-  const key = [S.mode, S.rank, cur.side, cur.champ, role, vs, enemies.join(","), MB.live].join("|");
+  const key = [S.mode, S.rank, cur.side, cur.champ, role, vs, enemies.join(","), MB.live, carryShown() ? (S.carry ? "carry" : "solo") : ""].join("|");
   if (key === MB.key) return updateBuildAdvice();
   MB.key = key;
   MB.data = null;
@@ -2713,7 +2766,7 @@ function renderMyBuild() {
   $("#mbBody").textContent = "";
   const req = ++MB.req;
   $("#mbBody").classList.add("loading");
-  const q = new URLSearchParams({ name: cur.champ, role, vs, enemies: enemies.join(","), ...(MB.live ? { live: MB.live } : {}) })   // (pro builds, on the Ranked Ladder too);
+  const q = new URLSearchParams({ name: cur.champ, role, vs, enemies: enemies.join(","), ...(MB.live ? { live: MB.live } : {}), ...(carryOn() ? { carry: "1" } : {}) })   // (pro builds, on the Ranked Ladder too);
   fetch(`/api/my-build?${q}`).then((r) => r.json()).then((d) => {
     if (req !== MB.req) return;   // a newer click or pick came in meanwhile
     MB.data = d;
@@ -2753,7 +2806,7 @@ function liveBuy(d, player, players) {
   const route = withBoots(alt && alt.keystone === player.runes?.[0] ? alt.items : d.buy_path || [], d);
   const next = route.find(n => META.items[n] && !has(n) && !blockedBy(n, d, owned));
   const bootsIds = d.boots_ids || [], legend = (player.items || []).map(String).filter((x) => (d.more?.finished_ids || []).includes(x) && !bootsIds.includes(x)).length;
-  for (const {p, levels} of threats) {
+  for (const {p, levels} of d.carry ? [] : threats) {   // ("I'm the carry": damage, not a defensive buy for every fed enemy)
     const type = d.damage_types?.[p.champ];
     const options = d.defenses?.[type] || [];
     const component = type === "AP" ? "Null-Magic Mantle" : "Cloth Armor";
@@ -2771,13 +2824,17 @@ function liveBuy(d, player, players) {
   // (2.7) what pros on this kind of champion buy because of this enemy team: a part (Executioner's Calling) once
   // your first item is done, a whole item once two are, boots in place of the build's when they're next
   for (const x of reactNow(d, player, players)) {
-    if (x.rate < 0.2) continue;
+    if (x.rate < 0.2 || (d.carry && !["healers", "tanks"].includes(x.kind)) || (d.carry && (d.recipes?.[x.item]?.gold || 9999) >= 1500)) continue;   // (the carry path has its own late items)
     if (bootsIds.includes(String(META.items[x.item]))) {
       if (next === d.boots_item && x.item !== d.boots_item && !(player.items || []).some((i) => bootsIds.includes(String(i)))) return { item: x.item, why: `${x.why} Buy it in place of ${d.boots_item}.` };
       continue;
     }
     const cheap = (d.recipes?.[x.item]?.gold || 9999) < 1500;
     if ((cheap && legend >= 1) || legend >= 2) return { item: x.item, why: x.why };
+  }
+  if (next && d.carry) {
+    const c = d.carry.picks?.find((x) => x.item === next);
+    return {item: next, why: `Carry build: ${c ? c.why : "your core item, damage first"}.`};
   }
   if (next) return {item: next, why: "Next unowned item in the sampled build order for this champion and role."};
   const late = lateBuys(d, player, players, 1)[0];   // (the path is bought: what fills your last slots)
@@ -3077,6 +3134,7 @@ const ROLE_GO = { dragon: { BOT: "push your wave, then go to the river", SUP: "w
                   herald: { TOP: "push your wave and help your jungler", JNG: "be top side for the Herald", MID: "push your wave and move top side" },
                   baron: { "": "push the side waves, then ward around Baron" },
                   elder: { "": "group as five and ward first: Elder usually ends the game" } };
+const PLAY_WHEN = { 1: "Now", 2: "Soon", 3: "When free" };
 function nextPlays(d, me, g, buy) {
   if (!g || !me) return [];
   const side = me.side, role = d?.role || me.role || "", t = g.time || 0, tips = [];
@@ -3086,9 +3144,13 @@ function nextPlays(d, me, g, buy) {
   const clock = (s) => fmtClock(Math.max(0, Math.round(s)));
   const val = (k) => { const f = OBJ_DELTA[k]; const v = f ? playValue(g, side, f(g, side)) : null; return v == null || v < 0.005 || t < 300 ? "" : ` Worth +${(v * 100).toFixed(1)}% to win now.`; };
   const pUs = LIVE.p == null ? null : side === "R" ? 1 - LIVE.p : LIVE.p;
+  // (2026-12-21) each tip also comes short, to read in a second: h (the order), b (one line why), v (% it adds to your
+  // win chance, or null) and p (1 now, 2 soon, 3 when free)
+  const pv = (x) => (x == null || x < 0.005 || t < 300 ? null : Math.round(x * 1000) / 10);
   if (me.dead) {
     const gp = buy ? goldPlan(d, me, buy.item) : null;
-    tips.push({ t: `You're back in ${clock(me.respawn)}${gp ? `: buy ${gp.buy}` : ""}`, w: gp ? `${me.gold} gold ${gp.done ? "finishes" : "buys"} ${gp.buy}${gp.done ? "" : ` toward ${gp.item}`}.` : "Plan your next move while you wait.", s: 100 });
+    tips.push({ t: `You're back in ${clock(me.respawn)}${gp ? `: buy ${gp.buy}` : ""}`, w: gp ? `${me.gold} gold ${gp.done ? "finishes" : "buys"} ${gp.buy}${gp.done ? "" : ` toward ${gp.item}`}.` : "Plan your next move while you wait.", s: 100,
+                h: gp ? `Buy ${gp.buy}` : "You're dead: plan", b: `Back in ${clock(me.respawn)}${gp ? `, ${me.gold} gold` : ""}`, p: 1 });
   }
   const objs = objectives(g), wp = winPath(g, side), pc = (x) => `${Math.round(x * 100)}%`;
   const stat = (k) => {   // (2026-12-12) what taking it meant in solo queue games from this spot
@@ -3100,17 +3162,21 @@ function nextPlays(d, me, g, buy) {
     if (o.in <= 0) {   // up now
       if (up >= 1 && fd.length && (o.k !== "baron" || up >= 2 || (pUs ?? 0.5) >= 0.6)) {
         const back = Math.min(...fd.map((p) => p.respawn));
-        tips.push({ t: `Take ${o.name} now: ${fd.length} of theirs ${fd.length === 1 ? "is" : "are"} dead`, w: `${fd.map((p) => p.champ).slice(0, 3).join(", ")} back in ${clock(back)}.${val(o.k)} ${stat(o.k)}`.trim(), s: 90 + (v || 0) * 100 });
+        tips.push({ t: `Take ${o.name} now: ${fd.length} of theirs ${fd.length === 1 ? "is" : "are"} dead`, w: `${fd.map((p) => p.champ).slice(0, 3).join(", ")} back in ${clock(back)}.${val(o.k)} ${stat(o.k)}`.trim(), s: 90 + (v || 0) * 100,
+                    h: `Take ${o.name}`, b: `${fd.length} dead, back in ${clock(back)}`, v: pv(v), p: 1 });
       } else if (["dragon", "grubs", "herald"].includes(o.k) && t < (o.until || 1e9)) {
         const ahead = (pUs ?? 0.5) >= 0.55, behind = (pUs ?? 0.5) <= 0.42;
         tips.push({ t: `${o.name} is up: ${behind ? "only contest it if your jungler is there first" : ahead ? "take it with your jungler" : "set vision and take it when your lanes are pushed"}`,
-                    w: `${behind ? "Your team is behind: trade for the other side of the map instead of a losing fight." : stat(o.k) || "Pro teams that take it win more."}${val(o.k)}`, s: 50 + (v || 0) * 100 });
+                    w: `${behind ? "Your team is behind: trade for the other side of the map instead of a losing fight." : stat(o.k) || "Pro teams that take it win more."}${val(o.k)}`, s: 50 + (v || 0) * 100,
+                    h: `${behind ? "Skip" : ahead ? "Take" : "Set up"} ${o.name}`, b: behind ? "Trade the other side of the map" : ahead ? "It's up: go with your jungler" : "It's up: ward, push lanes, then take it", v: behind ? null : pv(v), p: 2 });
       } else if (o.k === "baron" || o.k === "elder") {
-        tips.push({ t: `${o.name} is up: ${(pUs ?? 0.5) >= 0.55 ? "push waves, then force it with vision" : "keep vision on it; don't let them start it free"}`, w: `${stat(o.k) || "A big objective."}${val(o.k)}`, s: 55 + (v || 0) * 100 });
+        tips.push({ t: `${o.name} is up: ${(pUs ?? 0.5) >= 0.55 ? "push waves, then force it with vision" : "keep vision on it; don't let them start it free"}`, w: `${stat(o.k) || "A big objective."}${val(o.k)}`, s: 55 + (v || 0) * 100,
+                    h: `${(pUs ?? 0.5) >= 0.55 ? "Force" : "Guard"} ${o.name}`, b: (pUs ?? 0.5) >= 0.55 ? "It's up: push waves, ward, then go" : "It's up: ward it, don't give it free", v: pv(v), p: 2 });
       }
     } else if (o.in <= 75 && (!o.until || t < o.until)) {   // spawning soon: get ready
       const go = ROLE_GO[o.k]?.[role] || ROLE_GO[o.k]?.[""];
-      if (go) tips.push({ t: `${o.name} in ${clock(o.in)}: ${go}`, w: `Be there first with your lanes pushed.${val(o.k)}`, s: 80 - o.in / 10 + (v || 0) * 100 });
+      if (go) tips.push({ t: `${o.name} in ${clock(o.in)}: ${go}`, w: `Be there first with your lanes pushed.${val(o.k)}`, s: 80 - o.in / 10 + (v || 0) * 100,
+                          h: `${o.name} in ${clock(o.in)}`, b: go[0].toUpperCase() + go.slice(1), v: pv(v), p: 2 });
     }
   }
   if (wp) {   // (2026-12-12) the best route from here, by what solo queue teams in this spot did to win
@@ -3124,39 +3190,42 @@ function nextPlays(d, me, g, buy) {
         : wp.lead >= 1.5 ? [`Ahead ${lk}: close it out with ${nm}`, "Don't chase into their jungle for kills."]
         : [`Even game: ${nm} decides it`, "Be there first with your waves pushed."];
       tips.push({ t: t1, w: `In ${n.toLocaleString("en-US")} solo games from ${wp.m} min like this, the team that got ${k === "fight" ? "it" : nm} won ${pc(did)} (${pc(oth)} if the other did). ${how}`.slice(0, 170),
-                  s: 47 + Math.min(10, (did - oth) * 10) });
+                  s: 47 + Math.min(10, (did - oth) * 10),
+                  h: k === "fight" ? "Win the next fight" : wp.lead <= -1.5 ? `Play for ${nm}` : wp.lead >= 1.5 ? `Close with ${nm}` : `Get ${nm} first`,
+                  b: `Teams that did won ${pc(did)}, else ${pc(oth)}`, p: 3 });
     }
   }
   const o = g.obj || {};
   if (o.baron != null && t - o.baron < OBJ_T.baronBuff && o.baron_by) {
     const left = OBJ_T.baronBuff - (t - o.baron);
-    tips.push(o.baron_by === side ? { t: `Baron buff for ${clock(left)}: group and push towers`, w: "Empowered minions take towers fast; push the lanes their team can't cover.", s: 85 }
-                                  : { t: `They have Baron for ${clock(left)}: stay near your towers`, w: "Clear their waves from range and don't fight in their jungle until it ends.", s: 85 });
+    tips.push(o.baron_by === side ? { t: `Baron buff for ${clock(left)}: group and push towers`, w: "Empowered minions take towers fast; push the lanes their team can't cover.", s: 85, h: "Push towers", b: `Your Baron: ${clock(left)} left`, p: 1 }
+                                  : { t: `They have Baron for ${clock(left)}: stay near your towers`, w: "Clear their waves from range and don't fight in their jungle until it ends.", s: 85, h: "Stay back", b: `They have Baron: ${clock(left)} left`, p: 1 });
   }
   if (o.elder != null && t - o.elder < OBJ_T.elderBuff && o.elder_by) {
     const left = OBJ_T.elderBuff - (t - o.elder);
-    tips.push(o.elder_by === side ? { t: `Elder for ${clock(left)}: force a fight now`, w: "Elder executes low-health enemies: fight as five.", s: 88 }
-                                  : { t: `They have Elder for ${clock(left)}: don't fight, clear waves`, w: "Wait it out near your towers.", s: 88 });
+    tips.push(o.elder_by === side ? { t: `Elder for ${clock(left)}: force a fight now`, w: "Elder executes low-health enemies: fight as five.", s: 88, h: "Force a fight", b: `Your Elder: ${clock(left)} left`, p: 1 }
+                                  : { t: `They have Elder for ${clock(left)}: don't fight, clear waves`, w: "Wait it out near your towers.", s: 88, h: "Don't fight", b: `They have Elder: ${clock(left)} left`, p: 1 });
   }
   for (const ih of o.inhibs || []) {
     if (ih.back <= t) continue;
-    tips.push(ih.side !== side ? { t: `Their ${ih.lane} inhibitor is down for ${clock(ih.back - t)}`, w: "Super minions push that lane for you: take the other lanes or Baron.", s: 60 }
-                               : { t: `Your ${ih.lane} inhibitor is down for ${clock(ih.back - t)}`, w: "Clear the super minions in that lane first.", s: 62 });
+    tips.push(ih.side !== side ? { t: `Their ${ih.lane} inhibitor is down for ${clock(ih.back - t)}`, w: "Super minions push that lane for you: take the other lanes or Baron.", s: 60, h: "Push other lanes", b: `Their ${ih.lane} inhibitor is down ${clock(ih.back - t)}`, p: 2 }
+                               : { t: `Your ${ih.lane} inhibitor is down for ${clock(ih.back - t)}`, w: "Clear the super minions in that lane first.", s: 62, h: `Clear ${ih.lane} wave`, b: `Your inhibitor is down ${clock(ih.back - t)}`, p: 2 });
   }
   if (!me.dead && buy) {   // your gold
     const gp = goldPlan(d, me, buy.item);
-    if (gp?.done && (d.recipes?.[gp.item]?.gold || 0) >= 1000) tips.push({ t: `Back and buy ${gp.item}`, w: `You have ${me.gold} gold: it finishes ${gp.item}. Back once your wave is pushed.`, s: 58 });
-    else if (gp && gp.cost >= 875) tips.push({ t: `${me.gold} gold: buy ${gp.buy} on your next back`, w: `It goes toward ${gp.item}.`, s: 40 });
+    if (gp?.done && (d.recipes?.[gp.item]?.gold || 0) >= 1000) tips.push({ t: `Back and buy ${gp.item}`, w: `You have ${me.gold} gold: it finishes ${gp.item}. Back once your wave is pushed.`, s: 58,
+      h: `Back: ${gp.item}`, b: "You have the gold: push, then recall", p: 2 });
+    else if (gp && gp.cost >= 875) tips.push({ t: `${me.gold} gold: buy ${gp.buy} on your next back`, w: `It goes toward ${gp.item}.`, s: 40, h: `Next back: ${gp.buy}`, b: `Toward ${gp.item}`, p: 3 });
   }
   if (t < 840 && !me.dead) {   // lane level spikes
     const opp = foes.find((p) => p.role && p.role === me.role);
-    if (opp && me.level >= 6 && (opp.level || 0) < 6) tips.push({ t: `You have your ultimate and ${opp.champ} doesn't: look for an all-in`, w: `You're level ${me.level}, ${opp.champ} is ${opp.level}.`, s: 70 });
-    else if (opp && (opp.level || 0) >= 6 && me.level < 6) tips.push({ t: `${opp.champ} has their ultimate and you don't: play safe`, w: `${opp.champ} is level ${opp.level}, you're ${me.level}.`, s: 68 });
+    if (opp && me.level >= 6 && (opp.level || 0) < 6) tips.push({ t: `You have your ultimate and ${opp.champ} doesn't: look for an all-in`, w: `You're level ${me.level}, ${opp.champ} is ${opp.level}.`, s: 70, h: "Look for an all-in", b: `You have R, ${opp.champ} doesn't`, p: 1 });
+    else if (opp && (opp.level || 0) >= 6 && me.level < 6) tips.push({ t: `${opp.champ} has their ultimate and you don't: play safe`, w: `${opp.champ} is level ${opp.level}, you're ${me.level}.`, s: 68, h: "Play safe", b: `${opp.champ} has R, you don't`, p: 1 });
   }
   if (pUs != null && t >= 900 && !tips.some((x) => x.s >= 55)) {
-    tips.push(pUs >= 0.62 ? { t: "You're ahead: group and take objectives with vision", w: `${Math.round(pUs * 100)}% to win: don't give them free picks on side lanes.`, s: 30 }
-                          : pUs <= 0.38 ? { t: "You're behind: farm safe and wait for their mistake", w: `${Math.round(pUs * 100)}% to win: ward your jungle and fight near your towers.`, s: 30 }
-                          : { t: "Even game: push side waves before the next objective", w: "Then group for it with vision.", s: 25 });
+    tips.push(pUs >= 0.62 ? { t: "You're ahead: group and take objectives with vision", w: `${Math.round(pUs * 100)}% to win: don't give them free picks on side lanes.`, s: 30, h: "Group up", b: "You're ahead: objectives with vision", p: 3 }
+                          : pUs <= 0.38 ? { t: "You're behind: farm safe and wait for their mistake", w: `${Math.round(pUs * 100)}% to win: ward your jungle and fight near your towers.`, s: 30, h: "Farm safe", b: "You're behind: wait for a mistake", p: 3 }
+                          : { t: "Even game: push side waves before the next objective", w: "Then group for it with vision.", s: 25, h: "Push side waves", b: "Then group for the next objective", p: 3 });
   }
   return tips.sort((a, b) => b.s - a.s).slice(0, 3);
 }
@@ -3195,7 +3264,7 @@ function helperItems(d, player, buy) {   // the build path's first 6 items with 
     const clash = (n) => path.some((e) => (d.more?.excl?.[n] || []).includes(e.id));   // (one Last Whisper item, one pair of boots)
     const also = reactNow(d, player, CL.game?.players || []).filter((x) => !path.some((e) => e.name === x.item) && !clash(x.item)).slice(0, 3)
       .map((x) => ({ id: id(x.item), name: x.item, why: x.why }));
-    const tips = nextPlays(d, player, CL.game, buy).map((x) => ({ t: x.t, w: x.w }));
+    const tips = nextPlays(d, player, CL.game, buy).map((x) => ({ t: x.t, w: x.w, h: x.h, b: x.b, v: x.v ?? null, p: x.p }));   // (h, b, v, p: helper 3.0; older ones read t and w)
     HI.build = { v: VER, champ: d.champ, path,
                  next: buy && META.items[buy.item] ? { id: id(buy.item), name: buy.item, why: buy.why } : null,
                  start: helperStart(d.build, id, owned), spot: helperSpot(d.build),
@@ -3344,9 +3413,9 @@ function updateBuildAdvice() {
     const live = liveTeam(d, me, players);   // (enemies gone tanky or onto life steal: this game's later items again)
     if (live !== MB.live) { MB.live = live; return renderMyBuild(); }
     const buy = liveBuy(d, me, players);
-    if (buy) html += `<h3>Next shop target</h3><div class="buyrow">${itemTile(buy.item)}<p>${esc(buy.why)}</p></div>`;
     const plays = me.me ? nextPlays(d, me, game, buy) : [];   // (2.7: what to do now, as the helper shows it; yours only)
-    if (plays.length) html += `<h3>Next play</h3><ul class="plays">${plays.map((x) => `<li><b>${esc(x.t)}</b> <span class="muted">${esc(x.w)}</span></li>`).join("")}</ul>`;
+    if (plays.length) html += `<h3>Next play</h3><ul class="plays">${plays.map((x) => `<li class="p${x.p}" title="${esc(`${x.t}. ${x.w}`)}"><em>${PLAY_WHEN[x.p]}</em><span><b>${esc(x.h)}</b><small>${esc(x.b)}</small></span>${x.v ? `<i>+${x.v.toFixed(1)}%<small>win</small></i>` : ""}</li>`).join("")}</ul>`;
+    if (buy) html += `<h3>Next shop target</h3><div class="buyrow">${itemTile(buy.item)}<p>${esc(buy.why)}</p></div>`;
     if (me.me && me.boots) html += `<div class="bootcheck${me.boots.has ? " on" : ""}"><span>${esc(bootsWords(me.boots))}</span><button type="button" data-boots="${me.boots.has ? "no" : "yes"}">${me.boots.has ? "I don't have them" : "I have them"}</button></div>`;
     html += `<h3>Runes equipped</h3><p>${player.runes?.length ? player.runes.map(esc).join(" · ") : "Waiting for rune details from League."}</p>`;
     helperItems(d, me, buy);
@@ -3387,14 +3456,20 @@ function myBuildHTML(d) {
     h += `<p class="mb-enemy"><b>Enemy team${en.n < 5 ? ` (${en.n} of 5 picked)` : ""}:</b> ${bits.join(" · ")}</p>`;
     if (d.fits?.length) h += `<p class="mb-fit">Good buys this game: ${d.fits.map((f) => `<b>${esc(f.item)}</b> (they have ${esc(f.why)})`).join(", ")}</p>`;
   }
-  const sit = d.situation;
-  if (sit) {   // (2026-12-15) this game's runes and later items: the pro games most like this one
+  const sit = d.carry ? null : d.situation, path = `<div class="items small">${(d.buy_path || []).map((n) => itemTile(n)).join('<span class="arrow">›</span>')}</div>`;
+  const btn = carryButton();
+  if (d.carry) {   // (2026-12-21) "I'm the carry": all damage from the core on
+    const core = (d.buy_path || []).filter((n) => !(d.boots_ids || []).includes(String(META?.items?.[n])) && !d.carry.picks.some((x) => x.item === n));
+    h += `<div class="mb-items"><h3>Your carry build</h3>${btn}</div>${path}
+      <p class="muted">${core.length ? `${core.map(esc).join(" and ")} first, as usual, then` : "From the first item,"} what ${esc(d.carry.who)} buy when they deal most of their team's damage. It's greedier than the usual build: you hit harder and die faster, and it isn't proven to win more games.</p>
+      <ul class="counters carry-why">${d.carry.picks.map((x) => `<li><b>${esc(x.item)}</b>: ${esc(x.why)}</li>`).join("")}</ul>`;
+  } else if (sit) {   // (2026-12-15) this game's runes and later items: the pro games most like this one
     const core = (d.buy_path || []).filter((n) => !(d.boots_ids || []).includes(String(META?.items?.[n]))).slice(0, 2);
     const why = sit.late.filter((x) => x.why).map((x) => `<b>${esc(x.item)}</b>: ${esc(x.why)}`);
-    h += `<h3>This game's build</h3><div class="items small">${(d.buy_path || []).map((n) => itemTile(n)).join('<span class="arrow">›</span>')}</div>
+    h += `<div class="mb-items"><h3>This game's build</h3>${btn}</div>${path}
       <p class="muted">After ${core.map(esc).join(" and ")} (the usual first two items), the items${bd.situation && sit.page_changed ? " and the rune page" : ""} follow the pro games most like this one: ${sit.why.map(esc).join(", ")}.${why.length ? ` ${why.join("; ")}.` : ""}${!sit.items_changed && !sit.page_changed && !(d.counters || []).some((x) => x.added) ? " Pros built the same way in games like this." : ""}</p>`;
-  } else if ((d.counters || []).some((x) => x.added)) {
-    h += `<h3>This game's build</h3><div class="items small">${(d.buy_path || []).map((n) => itemTile(n)).join('<span class="arrow">›</span>')}</div>`;
+  } else if ((d.counters || []).some((x) => x.added) || btn) {
+    h += `<div class="mb-items"><h3>This game's build</h3>${btn}</div>${path}`;
   }
   if (d.counters?.length) {   // (2026-12-15) the counters to this enemy team: items, boots, start, runes (counters.py)
     h += `<div class="mb-fit"><b>Counters this game:</b><ul class="counters">${d.counters.map((x) =>
