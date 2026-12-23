@@ -242,7 +242,7 @@ function intervals(lab) {
     <div style="overflow-x:auto"><table class="t"><thead><tr><th>Setting</th><th>Team + draft (all years)</th><th>Team + draft (since Mar 2024)</th><th>Log-loss (since Mar 2024)</th><th>Draft only (all)</th><th>Draft only (since Mar 2024)</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
 
-// ---- the regions test (py regions_test.py): other regions' games next to LCK / LPL / internationals
+// ---- the regions test (py tools/regions_test.py): other regions' games next to LCK / LPL / internationals
 const REGION_SHORT = { Korea: "LCK", China: "LPL", International: "Worlds, MSI, EWC, First Stand", Europe: "LEC / EU LCS", "North America": "LCS / LTA North",
   Brazil: "CBLOL / LTA South", Pacific: "LCP / PCS / LMS", Vietnam: "VCS", Japan: "LJL", Americas: "LTA cross-conference",
   "Latin America": "LLA / LLN / CLS", Turkey: "TCL", CIS: "LCL", Oceania: "LCO / OPL", SEA: "GPL",
@@ -776,7 +776,7 @@ async function searchArchive() {
   document.querySelectorAll("#aTable [data-open]").forEach((b) => { b.onclick = () => openInBoard(b.dataset.open); });
 }
 
-/* Solo queue by rank: the solo queue lab (soloq_lab.py), next to the pro numbers */
+/* Solo queue by rank: the solo queue lab (tools/soloq_lab.py), next to the pro numbers */
 const RANK_ORDER = ["iron", "bronze", "silver", "gold", "platinum", "emerald", "diamond", "master"];
 function soloSection(d) {
   const lab = d?.lab || {}, ranks = lab.ranks || {}, pro = lab.pro || {};

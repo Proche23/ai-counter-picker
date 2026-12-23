@@ -922,6 +922,7 @@ h3 .h3note { text-transform: none; letter-spacing: 0; font-weight: 400; color: v
 .buyrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 4px 0 10px; }
 .rrole .syn { color: var(--good, #5fd38d); white-space: nowrap; }   /* (2.7: best combo with a teammate) */
 /* the next play (2.7; 2026-12-21: short and bold, readable in a second: when, what to do, what it's worth) */
+ul.plays b img { width: 26px; height: 26px; margin-right: 8px; vertical-align: -7px; border: 1px solid var(--line, #5a4a24); }
 ul.plays { --pc: var(--text-dim); list-style: none; display: grid; max-width: 760px; gap: 6px; margin: 4px 0 12px; padding: 0; }
 ul.plays li { display: grid; grid-template-columns: 78px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 7px 14px 7px 10px; background: var(--surface2); border: 1px solid var(--edge); border-left: 5px solid var(--pc); }
 ul.plays li.p1 { --pc: var(--red); } ul.plays li.p2 { --pc: var(--gold); }

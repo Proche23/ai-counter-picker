@@ -3150,7 +3150,7 @@ function nextPlays(d, me, g, buy) {
   if (me.dead) {
     const gp = buy ? goldPlan(d, me, buy.item) : null;
     tips.push({ t: `You're back in ${clock(me.respawn)}${gp ? `: buy ${gp.buy}` : ""}`, w: gp ? `${me.gold} gold ${gp.done ? "finishes" : "buys"} ${gp.buy}${gp.done ? "" : ` toward ${gp.item}`}.` : "Plan your next move while you wait.", s: 100,
-                h: gp ? `Buy ${gp.buy}` : "You're dead: plan", b: `Back in ${clock(me.respawn)}${gp ? `, ${me.gold} gold` : ""}`, p: 1 });
+                h: gp ? `Buy ${gp.buy}` : "You're dead: plan", b: `Back in ${clock(me.respawn)}${gp ? `, ${me.gold} gold` : ""}`, p: 1, i: gp?.buy });
   }
   const objs = objectives(g), wp = winPath(g, side), pc = (x) => `${Math.round(x * 100)}%`;
   const stat = (k) => {   // (2026-12-12) what taking it meant in solo queue games from this spot
@@ -3214,8 +3214,8 @@ function nextPlays(d, me, g, buy) {
   if (!me.dead && buy) {   // your gold
     const gp = goldPlan(d, me, buy.item);
     if (gp?.done && (d.recipes?.[gp.item]?.gold || 0) >= 1000) tips.push({ t: `Back and buy ${gp.item}`, w: `You have ${me.gold} gold: it finishes ${gp.item}. Back once your wave is pushed.`, s: 58,
-      h: `Back: ${gp.item}`, b: "You have the gold: push, then recall", p: 2 });
-    else if (gp && gp.cost >= 875) tips.push({ t: `${me.gold} gold: buy ${gp.buy} on your next back`, w: `It goes toward ${gp.item}.`, s: 40, h: `Next back: ${gp.buy}`, b: `Toward ${gp.item}`, p: 3 });
+      h: `Back: ${gp.item}`, b: "You have the gold: push, then recall", p: 2, i: gp.item });
+    else if (gp && gp.cost >= 875) tips.push({ t: `${me.gold} gold: buy ${gp.buy} on your next back`, w: `It goes toward ${gp.item}.`, s: 40, h: `Next back: ${gp.buy}`, b: `Toward ${gp.item}`, p: 3, i: gp.buy });
   }
   if (t < 840 && !me.dead) {   // lane level spikes
     const opp = foes.find((p) => p.role && p.role === me.role);
@@ -3264,7 +3264,7 @@ function helperItems(d, player, buy) {   // the build path's first 6 items with 
     const clash = (n) => path.some((e) => (d.more?.excl?.[n] || []).includes(e.id));   // (one Last Whisper item, one pair of boots)
     const also = reactNow(d, player, CL.game?.players || []).filter((x) => !path.some((e) => e.name === x.item) && !clash(x.item)).slice(0, 3)
       .map((x) => ({ id: id(x.item), name: x.item, why: x.why }));
-    const tips = nextPlays(d, player, CL.game, buy).map((x) => ({ t: x.t, w: x.w, h: x.h, b: x.b, v: x.v ?? null, p: x.p }));   // (h, b, v, p: helper 3.0; older ones read t and w)
+    const tips = nextPlays(d, player, CL.game, buy).map((x) => ({ t: x.t, w: x.w, h: x.h, b: x.b, v: x.v ?? null, p: x.p, ...(x.i && META.items[x.i] ? { i: id(x.i) } : {}) }));   // (h, b, v, p: helper 3.0; older ones read t and w)
     HI.build = { v: VER, champ: d.champ, path,
                  next: buy && META.items[buy.item] ? { id: id(buy.item), name: buy.item, why: buy.why } : null,
                  start: helperStart(d.build, id, owned), spot: helperSpot(d.build),
@@ -3414,7 +3414,7 @@ function updateBuildAdvice() {
     if (live !== MB.live) { MB.live = live; return renderMyBuild(); }
     const buy = liveBuy(d, me, players);
     const plays = me.me ? nextPlays(d, me, game, buy) : [];   // (2.7: what to do now, as the helper shows it; yours only)
-    if (plays.length) html += `<h3>Next play</h3><ul class="plays">${plays.map((x) => `<li class="p${x.p}" title="${esc(`${x.t}. ${x.w}`)}"><em>${PLAY_WHEN[x.p]}</em><span><b>${esc(x.h)}</b><small>${esc(x.b)}</small></span>${x.v ? `<i>+${x.v.toFixed(1)}%<small>win</small></i>` : ""}</li>`).join("")}</ul>`;
+    if (plays.length) html += `<h3>Next play</h3><ul class="plays">${plays.map((x) => `<li class="p${x.p}" title="${esc(`${x.t}. ${x.w}`)}"><em>${PLAY_WHEN[x.p]}</em><span><b>${x.i && META.items[x.i] ? `<img src="${itemImg(x.i)}" alt="">` : ""}${esc(x.h)}</b><small>${esc(x.b)}</small></span>${x.v ? `<i>+${x.v.toFixed(1)}%<small>win</small></i>` : ""}</li>`).join("")}</ul>`;
     if (buy) html += `<h3>Next shop target</h3><div class="buyrow">${itemTile(buy.item)}<p>${esc(buy.why)}</p></div>`;
     if (me.me && me.boots) html += `<div class="bootcheck${me.boots.has ? " on" : ""}"><span>${esc(bootsWords(me.boots))}</span><button type="button" data-boots="${me.boots.has ? "no" : "yes"}">${me.boots.has ? "I don't have them" : "I have them"}</button></div>`;
     html += `<h3>Runes equipped</h3><p>${player.runes?.length ? player.runes.map(esc).join(" · ") : "Waiting for rune details from League."}</p>`;
